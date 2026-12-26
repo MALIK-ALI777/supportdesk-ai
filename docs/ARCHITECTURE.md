@@ -1,25 +1,26 @@
 # SupportDesk AI — Planned Architecture
 
-Status: In Progress (design phase; implementation lands phase by phase).
+Status: In Progress (Phase 1 foundation/auth code landed; later phases planned).
 
 ## Components
 
-1. **React frontend** — Admin/Agent/Customer dashboards, ticket views, live chat UI.
-2. **ASP.NET Core Web API** — tenants, users, roles, tickets; Entity Framework Core over SQL Server; JWT access tokens with rotating refresh tokens; role-based authorization (Admin/Agent/Customer); tenant isolation enforced on every query.
-3. **SignalR hubs** — real-time ticket updates, agent/customer chat, notifications.
-4. **Python/Flask AI microservice** — LangChain RAG pipeline over each tenant's help-centre documents; answers include citations to source chunks; called by the API over HTTP.
-5. **MongoDB** — chat history and AI conversation logs.
-6. **SQL Server** — tenants, users, roles, tickets, messages metadata, refresh tokens.
+1. **React frontend** — Admin/Agent/Customer dashboards, ticket views, live chat UI. *(planned)*
+2. **ASP.NET Core Web API** — tenants, users, roles, tickets; Entity Framework Core over SQL Server; JWT access tokens with rotating refresh tokens; role-based authorization (Admin/Agent/Customer); tenant isolation enforced on every query. *(Phase 1: users, roles, JWT + refresh-token rotation implemented)*
+3. **SignalR hubs** — real-time ticket updates, agent/customer chat, notifications. *(planned)*
+4. **Python/Flask AI microservice** — LangChain RAG pipeline over each tenant's help-centre documents; answers include citations to source chunks; called by the API over HTTP. *(planned)*
+5. **MongoDB** — chat history and AI conversation logs. *(planned)*
+6. **SQL Server** — tenants, users, roles, tickets, messages metadata, refresh tokens. *(Phase 1: users + refresh tokens)*
 
 ## Request Flow (planned)
 
 Customer raises ticket (React) -> API validates JWT + tenant -> ticket saved (SQL Server) -> SignalR notifies agents -> agent replies live -> AI assistant can draft/answer from help docs via Flask RAG service with citations -> conversation stored in MongoDB.
 
-## Security Notes (planned)
+## Security Notes
 
-- Short-lived JWT access tokens, rotating refresh tokens with reuse detection
-- Passwords hashed (ASP.NET Core Identity / BCrypt)
-- TenantId scoping on all data access; role checks on every endpoint
+- Short-lived JWT access tokens (15 minutes by default), rotating refresh tokens with reuse detection; only SHA-256 hashes of refresh tokens are stored
+- Passwords hashed with BCrypt
+- Public registration cannot create Admin accounts
+- TenantId scoping on all data access and role checks on every endpoint *(tenant scoping lands with Phase 2)*
 - Input validation and consistent error responses
 
 ## Phases

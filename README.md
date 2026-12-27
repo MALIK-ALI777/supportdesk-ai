@@ -1,12 +1,12 @@
 # SupportDesk AI
 
-> **Status: In Progress — Phase 1 (foundation/auth) code landed locally, pending CI verification on push.** Built in phases, with commits landing as each phase is completed. No finished/deployed claims yet.
+> **Status: In Progress — Phase 1 (auth) and Phase 2a (tickets backend) code landed; React frontend, SignalR and the RAG assistant are next.** Built in phases, with commits landing as each phase is completed. No finished/deployed claims yet.
 
 ## Overview
 
 SupportDesk AI is a multi-tenant customer support platform: companies (tenants) run their support desks in one system, customers raise tickets, agents reply in real time, and an AI assistant answers from the company's own help documents using retrieval-augmented generation (RAG) with citations.
 
-## What exists now (Phase 1)
+## What exists now (Phases 1 + 2a)
 
 - ASP.NET Core Web API project (`src/SupportDesk.Api`, .NET 8)
 - EF Core + SQL Server data layer (`AppDbContext`)
@@ -20,8 +20,27 @@ SupportDesk AI is a multi-tenant customer support platform: companies (tenants) 
 - BCrypt password hashing
 - Swagger UI with Bearer (JWT) support in Development
 - GitHub Actions workflow that restores and builds the API with .NET 8 on push/pull request
+- Ticket backend (Phase 2a): `Ticket` and `TicketMessage` models with status
+  (`Open`, `InProgress`, `WaitingOnCustomer`, `Resolved`, `Closed`) and
+  priority (`Low`, `Medium`, `High`, `Urgent`) enums, stored as strings
+- Ticket endpoints (all require a JWT; enums travel as names in JSON):
+  - `GET /api/tickets` — list with `status`, `priority`, `search`,
+    `assignedToMe` and `unassignedOnly` filters
+  - `GET /api/tickets/stats` — role-scoped counts for the dashboard
+  - `GET /api/tickets/{id}` — ticket detail with its messages
+  - `POST /api/tickets` — create (staff can create on behalf of a customer)
+  - `PUT /api/tickets/{id}` — partial update of title/description/priority/category
+  - `PATCH /api/tickets/{id}/status` — status change
+  - `PATCH /api/tickets/{id}/assign` — assign/unassign (Agent/Admin only)
+  - `DELETE /api/tickets/{id}` — delete (Admin only)
+  - `GET /api/tickets/{id}/messages` and `POST /api/tickets/{id}/messages`
+- Role rules enforced in the controller: customers only ever see and edit
+  their own tickets (other customers' ticket ids return 404), agents see all
+  tickets, only admins can delete. Internal notes are staff-only and never
+  shown to customers. Replies move the status between `InProgress` and
+  `WaitingOnCustomer` so it reflects whose turn it is.
 
-Not built yet: tenants, tickets, SignalR real-time chat, React frontend, Python/Flask RAG service, MongoDB chat history, automated tests.
+Not built yet: tenants, SignalR real-time chat, React frontend, Python/Flask RAG service, MongoDB chat history, automated tests.
 
 ## Planned Features
 
@@ -45,7 +64,7 @@ Prerequisites: .NET 8 SDK and a local SQL Server instance.
    - or set environment variable `Jwt__Key`.
 3. Create the database schema with EF Core migrations:
    - `dotnet tool install --global dotnet-ef` (once)
-   - `dotnet ef migrations add InitialCreate --project src/SupportDesk.Api`
+   - `dotnet ef migrations add InitialCreate --project src/SupportDesk.Api` (use a new migration name, e.g. `AddTickets`, when adding the ticket tables to an existing database)
    - `dotnet ef database update --project src/SupportDesk.Api`
 4. Run the API:
    - `dotnet run --project src/SupportDesk.Api`
@@ -53,8 +72,8 @@ Prerequisites: .NET 8 SDK and a local SQL Server instance.
 
 ## Roadmap (Phases)
 
-- [ ] Phase 1 — Foundation: solution structure, database schema, authentication (JWT + refresh-token rotation), roles *(in progress: auth code done, CI verification pending)*
-- [ ] Phase 2 — Tickets: ticket CRUD, assignment, status workflow, tenant isolation
+- [x] Phase 1 — Foundation: solution structure, database schema, authentication (JWT + refresh-token rotation), roles
+- [ ] Phase 2 — Tickets: ticket CRUD, assignment, status workflow *(backend done in Phase 2a; React frontend next; tenant isolation not built yet)*
 - [ ] Phase 3 — Real-time: SignalR hubs for live ticket updates and chat
 - [ ] Phase 4 — AI assistant: Python/Flask microservice, LangChain RAG over help documents, answers with citations, MongoDB chat history
 - [ ] Phase 5 — Tests & polish: automated tests, validation, error handling, README/demo updates

@@ -1,15 +1,15 @@
 # SupportDesk AI — Planned Architecture
 
-Status: In Progress (Phase 1 foundation/auth code landed; later phases planned).
+Status: In Progress (Phase 1 auth and Phase 2a tickets backend landed; frontend, SignalR and RAG planned).
 
 ## Components
 
 1. **React frontend** — Admin/Agent/Customer dashboards, ticket views, live chat UI. *(planned)*
-2. **ASP.NET Core Web API** — tenants, users, roles, tickets; Entity Framework Core over SQL Server; JWT access tokens with rotating refresh tokens; role-based authorization (Admin/Agent/Customer); tenant isolation enforced on every query. *(Phase 1: users, roles, JWT + refresh-token rotation implemented)*
+2. **ASP.NET Core Web API** — tenants, users, roles, tickets; Entity Framework Core over SQL Server; JWT access tokens with rotating refresh tokens; role-based authorization (Admin/Agent/Customer); tenant isolation enforced on every query. *(Phase 1: users, roles, JWT + refresh-token rotation; Phase 2a: ticket CRUD, assignment, status workflow and internal notes with role rules — customers own-tickets only, agents all tickets, admins delete)*
 3. **SignalR hubs** — real-time ticket updates, agent/customer chat, notifications. *(planned)*
 4. **Python/Flask AI microservice** — LangChain RAG pipeline over each tenant's help-centre documents; answers include citations to source chunks; called by the API over HTTP. *(planned)*
 5. **MongoDB** — chat history and AI conversation logs. *(planned)*
-6. **SQL Server** — tenants, users, roles, tickets, messages metadata, refresh tokens. *(Phase 1: users + refresh tokens)*
+6. **SQL Server** — tenants, users, roles, tickets, messages metadata, refresh tokens. *(Phase 1: users + refresh tokens; Phase 2a: tickets + ticket messages)*
 
 ## Request Flow (planned)
 
@@ -20,7 +20,7 @@ Customer raises ticket (React) -> API validates JWT + tenant -> ticket saved (SQ
 - Short-lived JWT access tokens (15 minutes by default), rotating refresh tokens with reuse detection; only SHA-256 hashes of refresh tokens are stored
 - Passwords hashed with BCrypt
 - Public registration cannot create Admin accounts
-- TenantId scoping on all data access and role checks on every endpoint *(tenant scoping lands with Phase 2)*
+- Role checks on every endpoint; customers are scoped to their own tickets and internal notes are staff-only *(tenant scoping not built yet)*
 - Input validation and consistent error responses
 
 ## Phases

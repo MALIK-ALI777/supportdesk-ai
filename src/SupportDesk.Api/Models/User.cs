@@ -11,4 +11,11 @@ public class User
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 
     public ICollection<RefreshToken> RefreshTokens { get; set; } = new List<RefreshToken>();
+
+    // Tickets this user raised as a customer, tickets assigned to them as
+    // staff, and messages they sent. Kept separate so EF Core can map the
+    // three relationships without ambiguity.
+    public ICollection<Ticket> CreatedTickets { get; set; } = new List<Ticket>();
+    public ICollection<Ticket> AssignedTickets { get; set; } = new List<Ticket>();
+    public ICollection<TicketMessage> SentMessages { get; set; } = new List<TicketMessage>();
 }

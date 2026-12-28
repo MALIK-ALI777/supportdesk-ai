@@ -1,12 +1,12 @@
 # SupportDesk AI
 
-> **Status: In Progress — Phase 1 (auth) and Phase 2a (tickets backend) code landed; React frontend, SignalR and the RAG assistant are next.** Built in phases, with commits landing as each phase is completed. No finished/deployed claims yet.
+> **Status: In Progress — Phase 1 (auth), Phase 2a (tickets backend) and Phase 2b (React frontend) code landed; SignalR realtime and the RAG assistant are next.** Built in phases, with commits landing as each phase is completed. No finished/deployed claims yet.
 
 ## Overview
 
 SupportDesk AI is a multi-tenant customer support platform: companies (tenants) run their support desks in one system, customers raise tickets, agents reply in real time, and an AI assistant answers from the company's own help documents using retrieval-augmented generation (RAG) with citations.
 
-## What exists now (Phases 1 + 2a)
+## What exists now (Phases 1 + 2a + 2b)
 
 - ASP.NET Core Web API project (`src/SupportDesk.Api`, .NET 8)
 - EF Core + SQL Server data layer (`AppDbContext`)
@@ -40,7 +40,24 @@ SupportDesk AI is a multi-tenant customer support platform: companies (tenants) 
   shown to customers. Replies move the status between `InProgress` and
   `WaitingOnCustomer` so it reflects whose turn it is.
 
-Not built yet: tenants, SignalR real-time chat, React frontend, Python/Flask RAG service, MongoDB chat history, automated tests.
+- React frontend (Phase 2b, `client/`, Vite + JavaScript, no TypeScript):
+  - Login/register pages (public registration offers Customer or Agent;
+    the API refuses Admin sign-ups), protected routes, session restore on
+    reload via `GET /api/auth/me`
+  - API client with JWT bearer auth and one automatic refresh-token
+    rotation + retry on a 401 (concurrent 401s share a single refresh)
+  - Dashboard with role-scoped ticket counts from `GET /api/tickets/stats`
+    (staff also see unassigned / assigned-to-me) and recently updated tickets
+  - Ticket list with search and status/priority filters (staff also get
+    assigned-to-me / unassigned queue filters)
+  - Ticket detail with conversation, reply box, status change
+    (customers only close/reopen, matching the API rules), assign-to-me /
+    unassign for staff, staff-only internal notes, edit form, and
+    admin-only delete
+  - New-ticket form with category and priority
+  - The API allows the Vite dev origin (`http://localhost:5173`) via CORS
+
+Not built yet: tenants, SignalR real-time chat, Python/Flask RAG service, MongoDB chat history, automated tests.
 
 ## Planned Features
 
@@ -69,11 +86,16 @@ Prerequisites: .NET 8 SDK and a local SQL Server instance.
 4. Run the API:
    - `dotnet run --project src/SupportDesk.Api`
 5. Open the Swagger UI URL printed in the console (Development environment) to try the auth endpoints.
+6. Run the React frontend (Node.js 18+):
+   - `cd client`
+   - `cp .env.example .env` (adjust `VITE_API_BASE_URL` if the API is not on `http://localhost:5000`)
+   - `npm install`
+   - `npm run dev` — then open `http://localhost:5173`
 
 ## Roadmap (Phases)
 
 - [x] Phase 1 — Foundation: solution structure, database schema, authentication (JWT + refresh-token rotation), roles
-- [ ] Phase 2 — Tickets: ticket CRUD, assignment, status workflow *(backend done in Phase 2a; React frontend next; tenant isolation not built yet)*
+- [x] Phase 2 — Tickets: ticket CRUD, assignment, status workflow *(backend in Phase 2a, React frontend in Phase 2b; tenant isolation not built yet)*
 - [ ] Phase 3 — Real-time: SignalR hubs for live ticket updates and chat
 - [ ] Phase 4 — AI assistant: Python/Flask microservice, LangChain RAG over help documents, answers with citations, MongoDB chat history
 - [ ] Phase 5 — Tests & polish: automated tests, validation, error handling, README/demo updates

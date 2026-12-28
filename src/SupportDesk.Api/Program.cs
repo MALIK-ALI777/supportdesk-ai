@@ -37,6 +37,18 @@ builder.Services
         };
     });
 
+// The React client runs on a different origin in development
+// (Vite on http://localhost:5173), so the browser needs CORS.
+// Only the local dev origins are allowed; widen this deliberately
+// when the frontend gets a real deployment origin.
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("Frontend", policy =>
+        policy.WithOrigins("http://localhost:5173", "http://127.0.0.1:5173")
+            .AllowAnyHeader()
+            .AllowAnyMethod());
+});
+
 builder.Services.AddAuthorization();
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
@@ -84,6 +96,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+app.UseCors("Frontend");
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();

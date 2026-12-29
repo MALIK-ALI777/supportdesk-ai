@@ -1,6 +1,6 @@
 # SupportDesk AI
 
-> **Status: core ticketing system and real-time updates complete (login, tickets API, React frontend, SignalR live updates). The RAG assistant is in progress.**
+> **Status: core ticketing system and real-time updates complete (login, tickets API, React frontend, SignalR). The RAG assistant is in progress.**
 
 ## Overview
 

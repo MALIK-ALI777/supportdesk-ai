@@ -472,3 +472,18 @@ textarea:focus {
   border: none;
   padding: 0;
 }
+
+/* Live updates (SignalR) */
+
+.live-status {
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin: 0.25rem 0 0;
+}
+
+.typing-indicator {
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-style: italic;
+  margin: 0 0 0.75rem;
+}

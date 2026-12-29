@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ticketsApi } from '../api/client.js';
 import { PriorityBadge, StatusBadge } from '../components/Badges.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
+import { liveStatusLabel, useTicketRealtime } from '../realtime/useTicketRealtime.js';
 import {
   TICKET_PRIORITIES,
   TICKET_STATUSES,
@@ -24,6 +25,10 @@ export default function TicketDetailPage() {
   const [sending, setSending] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editForm, setEditForm] = useState({ title: '', description: '', category: '', priority: 'Medium' });
+  const [typingUsers, setTypingUsers] = useState([]);
+  const typingTimersRef = useRef(new Map());
+  const typingSentRef = useRef(false);
+  const typingIdleTimerRef = useRef(null);
 
   const load = useCallback(async () => {
     const detail = await ticketsApi.getById(id);
@@ -57,6 +62,82 @@ export default function TicketDetailPage() {
     };
   }, [load]);
 
+  // Live updates (Phase 3): new messages, status/assignment changes
+  // and typing indicators arrive over SignalR without a reload. The
+  // REST load above remains the source of truth on first render.
+  const { connectionState, sendTyping } = useTicketRealtime({
+    ticketId: id,
+    onMessage: (message) => {
+      if (message.ticketId !== Number(id)) return;
+      setMessages((current) =>
+        current.some((existing) => existing.id === message.id)
+          ? current
+          : [...current, message],
+      );
+      clearTypingUser(message.senderId);
+    },
+    onTicketUpdated: (updated) => {
+      if (updated.id !== Number(id)) return;
+      setTicket(updated);
+      // Do not overwrite an edit form the user is typing in.
+      if (!editing) {
+        setEditForm({
+          title: updated.title,
+          description: updated.description,
+          category: updated.category ?? '',
+          priority: updated.priority,
+        });
+      }
+    },
+    onTicketDeleted: (deletedId) => {
+      if (deletedId !== Number(id)) return;
+      setTicket(null);
+      setError('This ticket was deleted by an admin.');
+    },
+    onTyping: (typing) => {
+      if (typing.ticketId !== Number(id) || typing.userId === user.id) return;
+      if (!typing.isTyping) {
+        clearTypingUser(typing.userId);
+        return;
+      }
+      setTypingUsers((current) => [
+        ...current.filter((entry) => entry.userId !== typing.userId),
+        typing,
+      ]);
+      // Expire the indicator if the stop event never arrives
+      // (for example the other tab was closed mid-typing).
+      clearTimeout(typingTimersRef.current.get(typing.userId));
+      typingTimersRef.current.set(
+        typing.userId,
+        setTimeout(() => clearTypingUser(typing.userId), 4000),
+      );
+    },
+  });
+
+  function clearTypingUser(userId) {
+    clearTimeout(typingTimersRef.current.get(userId));
+    typingTimersRef.current.delete(userId);
+    setTypingUsers((current) => current.filter((entry) => entry.userId !== userId));
+  }
+
+  function stopTyping() {
+    clearTimeout(typingIdleTimerRef.current);
+    if (typingSentRef.current) {
+      sendTyping(false, isInternalNote);
+      typingSentRef.current = false;
+    }
+  }
+
+  function handleReplyChange(event) {
+    setReply(event.target.value);
+    if (!typingSentRef.current) {
+      sendTyping(true, isInternalNote);
+      typingSentRef.current = true;
+    }
+    clearTimeout(typingIdleTimerRef.current);
+    typingIdleTimerRef.current = setTimeout(stopTyping, 2500);
+  }
+
   async function runAction(action) {
     setError('');
     try {
@@ -70,6 +151,7 @@ export default function TicketDetailPage() {
   async function handleReply(event) {
     event.preventDefault();
     setSending(true);
+    stopTyping();
     await runAction(async () => {
       await ticketsApi.addMessage(id, { body: reply.trim(), isInternalNote });
       setReply('');
@@ -129,6 +211,9 @@ export default function TicketDetailPage() {
             Raised by {ticket.customerName} ({ticket.customerEmail}) ·{' '}
             {formatDateTime(ticket.createdAtUtc)}
           </p>
+          <p className="live-status" role="status">
+            {liveStatusLabel(connectionState)}
+          </p>
         </div>
         <div className="badge-group">
           <StatusBadge status={ticket.status} />
@@ -167,6 +252,18 @@ export default function TicketDetailPage() {
             </ul>
           )}
 
+          {typingUsers.length > 0 && (
+            <p className="typing-indicator" role="status">
+              {typingUsers
+                .map((entry) =>
+                  entry.isInternalNote
+                    ? `${entry.userName} is writing an internal note…`
+                    : `${entry.userName} is typing…`,
+                )
+                .join(' ')}
+            </p>
+          )}
+
           {isClosed ? (
             <p className="empty-state">
               This ticket is closed. Reopen it before adding messages.
@@ -180,7 +277,8 @@ export default function TicketDetailPage() {
                   rows={4}
                   maxLength={4000}
                   value={reply}
-                  onChange={(event) => setReply(event.target.value)}
+                  onChange={handleReplyChange}
+                  onBlur={stopTyping}
                   placeholder={
                     isInternalNote
                       ? 'Note for other agents — the customer never sees this.'
@@ -193,7 +291,10 @@ export default function TicketDetailPage() {
                   <input
                     type="checkbox"
                     checked={isInternalNote}
-                    onChange={(event) => setIsInternalNote(event.target.checked)}
+                    onChange={(event) => {
+                      stopTyping();
+                      setIsInternalNote(event.target.checked);
+                    }}
                   />
                   Internal note (not visible to the customer)
                 </label>

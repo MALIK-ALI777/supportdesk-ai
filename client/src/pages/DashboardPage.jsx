@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ticketsApi } from '../api/client.js';
 import { PriorityBadge, StatusBadge } from '../components/Badges.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { formatDateTime } from '../utils/tickets.js';
+import { liveStatusLabel, useTicketRealtime } from '../realtime/useTicketRealtime.js';
 
 export default function DashboardPage() {
   const { user, isStaff } = useAuth();
@@ -11,21 +12,39 @@ export default function DashboardPage() {
   const [recent, setRecent] = useState([]);
   const [error, setError] = useState('');
 
+  const load = useCallback(async () => {
+    const [statsResponse, tickets] = await Promise.all([
+      ticketsApi.stats(),
+      ticketsApi.list(),
+    ]);
+    setStats(statsResponse);
+    setRecent(tickets.slice(0, 5));
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
-    Promise.all([ticketsApi.stats(), ticketsApi.list()])
-      .then(([statsResponse, tickets]) => {
-        if (cancelled) return;
-        setStats(statsResponse);
-        setRecent(tickets.slice(0, 5));
-      })
-      .catch((err) => {
-        if (!cancelled) setError(err.message);
-      });
+    load().catch((err) => {
+      if (!cancelled) setError(err.message);
+    });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [load]);
+
+  // Live updates: any ticket change refreshes counts and the recent
+  // list. Debounced so a burst of events causes one reload.
+  const reloadTimerRef = useRef(null);
+  const scheduleReload = useCallback(() => {
+    clearTimeout(reloadTimerRef.current);
+    reloadTimerRef.current = setTimeout(() => {
+      load().catch(() => {});
+    }, 400);
+  }, [load]);
+  const { connectionState } = useTicketRealtime({
+    onTicketCreated: scheduleReload,
+    onTicketUpdated: scheduleReload,
+    onTicketDeleted: scheduleReload,
+  });
 
   const cards = stats
     ? [
@@ -53,6 +72,9 @@ export default function DashboardPage() {
             {isStaff
               ? `Welcome back, ${user.fullName}. Here is the current state of the queue.`
               : `Welcome back, ${user.fullName}. Here are your support tickets.`}
+          </p>
+          <p className="live-status" role="status">
+            {liveStatusLabel(connectionState)}
           </p>
         </div>
         <Link to="/tickets/new" className="button button-primary">

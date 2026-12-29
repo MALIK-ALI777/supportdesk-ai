@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ticketsApi } from '../api/client.js';
 import { PriorityBadge, StatusBadge } from '../components/Badges.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { TICKET_PRIORITIES, TICKET_STATUSES, formatDateTime, statusLabel } from '../utils/tickets.js';
+import { liveStatusLabel, useTicketRealtime } from '../realtime/useTicketRealtime.js';
 
 export default function TicketsPage() {
   const { isStaff } = useAuth();
@@ -15,34 +16,45 @@ export default function TicketsPage() {
   const [priority, setPriority] = useState('');
   const [queue, setQueue] = useState('all'); // all | mine | unassigned (staff only)
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    const timer = setTimeout(() => {
-      ticketsApi
-        .list({
+  const load = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!silent) setLoading(true);
+      try {
+        const response = await ticketsApi.list({
           search: search.trim(),
           status,
           priority,
           assignedToMe: queue === 'mine',
           unassignedOnly: queue === 'unassigned',
-        })
-        .then((response) => {
-          if (!cancelled) setTickets(response);
-        })
-        .catch((err) => {
-          if (!cancelled) setError(err.message);
-        })
-        .finally(() => {
-          if (!cancelled) setLoading(false);
         });
-    }, 250); // small debounce so typing does not spam the API
+        setTickets(response);
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [search, status, priority, queue],
+  );
 
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [search, status, priority, queue]);
+  useEffect(() => {
+    // Small debounce so typing in the search box does not spam the API.
+    const timer = setTimeout(() => load(), 250);
+    return () => clearTimeout(timer);
+  }, [load]);
+
+  // Live updates: reload silently (keeping the current filters) when
+  // any visible ticket changes, debounced for bursts.
+  const reloadTimerRef = useRef(null);
+  const scheduleReload = useCallback(() => {
+    clearTimeout(reloadTimerRef.current);
+    reloadTimerRef.current = setTimeout(() => load({ silent: true }), 400);
+  }, [load]);
+  const { connectionState } = useTicketRealtime({
+    onTicketCreated: scheduleReload,
+    onTicketUpdated: scheduleReload,
+    onTicketDeleted: scheduleReload,
+  });
 
   return (
     <section>
@@ -53,6 +65,9 @@ export default function TicketsPage() {
             {isStaff
               ? 'Every ticket in the workspace. Customers only ever see their own.'
               : 'Tickets you have raised with the support team.'}
+          </p>
+          <p className="live-status" role="status">
+            {liveStatusLabel(connectionState)}
           </p>
         </div>
         <Link to="/tickets/new" className="button button-primary">

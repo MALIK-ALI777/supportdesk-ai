@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using SupportDesk.Api.Data;
+using SupportDesk.Api.Hubs;
 using SupportDesk.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -35,6 +36,24 @@ builder.Services
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt.Key)),
             ClockSkew = TimeSpan.FromMinutes(1)
         };
+
+        // Browsers cannot set an Authorization header on a WebSocket,
+        // so the SignalR client passes the JWT as an access_token
+        // query-string value. Accept it only for hub paths; REST
+        // endpoints still require the header.
+        options.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = context =>
+            {
+                var accessToken = context.Request.Query["access_token"];
+                if (!string.IsNullOrEmpty(accessToken) &&
+                    context.HttpContext.Request.Path.StartsWithSegments("/hubs"))
+                {
+                    context.Token = accessToken;
+                }
+                return Task.CompletedTask;
+            }
+        };
     });
 
 // The React client runs on a different origin in development
@@ -46,10 +65,15 @@ builder.Services.AddCors(options =>
     options.AddPolicy("Frontend", policy =>
         policy.WithOrigins("http://localhost:5173", "http://127.0.0.1:5173")
             .AllowAnyHeader()
-            .AllowAnyMethod());
+            .AllowAnyMethod()
+            // SignalR's negotiate request is credentialed; this is
+            // safe here because origins are an explicit allow-list.
+            .AllowCredentials());
 });
 
 builder.Services.AddAuthorization();
+builder.Services.AddSignalR();
+builder.Services.AddSingleton<TicketRealtimeNotifier>();
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
@@ -100,5 +124,6 @@ app.UseCors("Frontend");
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
+app.MapHub<TicketHub>("/hubs/tickets");
 
 app.Run();

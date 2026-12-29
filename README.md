@@ -1,12 +1,12 @@
 # SupportDesk AI
 
-> **Status: core ticketing system complete (login, tickets API, React frontend). Real-time updates and the RAG assistant are in progress.**
+> **Status: core ticketing system and real-time updates complete (login, tickets API, React frontend, SignalR live updates). The RAG assistant is in progress.**
 
 ## Overview
 
 SupportDesk AI is a multi-tenant customer support platform: companies (tenants) run their support desks in one system, customers raise tickets, agents reply in real time, and an AI assistant answers from the company's own help documents using retrieval-augmented generation (RAG) with citations.
 
-## What exists now (Phases 1 + 2a + 2b)
+## What exists now (Phases 1 + 2a + 2b + 3)
 
 - ASP.NET Core Web API project (`src/SupportDesk.Api`, .NET 8)
 - EF Core + SQL Server data layer (`AppDbContext`)
@@ -57,13 +57,25 @@ SupportDesk AI is a multi-tenant customer support platform: companies (tenants) 
   - New-ticket form with category and priority
   - The API allows the Vite dev origin (`http://localhost:5173`) via CORS
 
-Not built yet: tenants, SignalR real-time chat, Python/Flask RAG service, MongoDB chat history, automated tests.
+- Real-time updates (Phase 3, SignalR):
+  - `TicketHub` at `/hubs/tickets`, JWT-authenticated (the React client
+    passes the token via SignalR's `accessTokenFactory`; the API only
+    accepts the query-string token form on hub paths)
+  - Role-scoped groups: staff receive every ticket event, a customer
+    only events for their own tickets, and internal notes are pushed
+    only to staff viewing that ticket
+  - Ticket create/update/status/assign/delete and new messages are
+    broadcast after they are saved, so dashboards, ticket lists and
+    the open ticket refresh live without a reload
+  - Typing indicators on the ticket page, including a staff-only
+    variant for internal notes; automatic reconnect with group rejoin,
+    and an honest "live updates off" label if the hub is unreachable
+
+Not built yet: tenants, Python/Flask RAG service, MongoDB chat history, automated tests.
 
 ## Planned Features
 
 - Multi-tenant workspaces with tenant isolation
-- Ticket management (create, assign, prioritise, resolve)
-- Real-time ticket updates and chat with SignalR
 - LangChain RAG assistant that answers from help-centre documents and cites its sources
 - Chat history stored in MongoDB
 
@@ -96,7 +108,7 @@ Prerequisites: .NET 8 SDK and a local SQL Server instance.
 
 - [x] Phase 1 — Foundation: solution structure, database schema, authentication (JWT + refresh-token rotation), roles
 - [x] Phase 2 — Tickets: ticket CRUD, assignment, status workflow *(backend in Phase 2a, React frontend in Phase 2b; tenant isolation not built yet)*
-- [ ] Phase 3 — Real-time: SignalR hubs for live ticket updates and chat
+- [x] Phase 3 — Real-time: SignalR hub for live ticket updates, messages and typing indicators
 - [ ] Phase 4 — AI assistant: Python/Flask microservice, LangChain RAG over help documents, answers with citations, MongoDB chat history
 - [ ] Phase 5 — Tests & polish: automated tests, validation, error handling, README/demo updates
 

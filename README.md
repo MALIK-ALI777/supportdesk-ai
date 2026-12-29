@@ -1,6 +1,6 @@
 # SupportDesk AI
 
-> **Status: In Progress — Phase 1 (auth), Phase 2a (tickets backend) and Phase 2b (React frontend) code landed; SignalR realtime and the RAG assistant are next.** Built in phases, with commits landing as each phase is completed. No finished/deployed claims yet.
+> **Status: core ticketing system complete (login, tickets API, React frontend). Real-time updates and the RAG assistant are in progress.**
 
 ## Overview
 

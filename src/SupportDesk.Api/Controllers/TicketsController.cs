@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using SupportDesk.Api.Data;
 using SupportDesk.Api.DTOs;
 using SupportDesk.Api.Models;
+using SupportDesk.Api.Services;
 
 namespace SupportDesk.Api.Controllers;
 
@@ -22,10 +23,12 @@ namespace SupportDesk.Api.Controllers;
 public class TicketsController : ControllerBase
 {
     private readonly AppDbContext _db;
+    private readonly TicketRealtimeNotifier _realtime;
 
-    public TicketsController(AppDbContext db)
+    public TicketsController(AppDbContext db, TicketRealtimeNotifier realtime)
     {
         _db = db;
+        _realtime = realtime;
     }
 
     [HttpGet]
@@ -149,6 +152,10 @@ public class TicketsController : ControllerBase
 
         // Reload with navigations so the response carries names/emails.
         var created = await LoadTicketAsync(ticket.Id, cancellationToken);
+        await _realtime.TicketCreatedAsync(
+            ToResponse(created!, includeInternalNotes: true),
+            ToResponse(created!, includeInternalNotes: false),
+            created!.CustomerId);
         return CreatedAtAction(nameof(GetById), new { id = ticket.Id }, ToResponse(created!));
     }
 
@@ -186,6 +193,7 @@ public class TicketsController : ControllerBase
 
         ticket.UpdatedAtUtc = DateTime.UtcNow;
         await _db.SaveChangesAsync(cancellationToken);
+        await NotifyTicketUpdatedAsync(ticket);
 
         return Ok(ToResponse(ticket));
     }
@@ -217,6 +225,7 @@ public class TicketsController : ControllerBase
             : null;
         ticket.UpdatedAtUtc = DateTime.UtcNow;
         await _db.SaveChangesAsync(cancellationToken);
+        await NotifyTicketUpdatedAsync(ticket);
 
         return Ok(ToResponse(ticket));
     }
@@ -252,6 +261,7 @@ public class TicketsController : ControllerBase
 
         ticket.UpdatedAtUtc = DateTime.UtcNow;
         await _db.SaveChangesAsync(cancellationToken);
+        await NotifyTicketUpdatedAsync(ticket);
 
         return Ok(ToResponse(ticket));
     }
@@ -264,9 +274,12 @@ public class TicketsController : ControllerBase
         if (ticket is null)
             return NotFound();
 
+        var customerId = ticket.CustomerId;
+
         // Messages are removed by the cascade delete on TicketMessage.TicketId.
         _db.Tickets.Remove(ticket);
         await _db.SaveChangesAsync(cancellationToken);
+        await _realtime.TicketDeletedAsync(id, customerId);
 
         return NoContent();
     }
@@ -334,6 +347,12 @@ public class TicketsController : ControllerBase
         var sender = await _db.Users.FindAsync(new object[] { CurrentUserId }, cancellationToken);
         message.Sender = sender!;
 
+        // Live push to viewers of this ticket (internal notes go to
+        // the staff-only group), then a ticket update so lists and
+        // dashboards refresh status/message counts without a reload.
+        await _realtime.MessageCreatedAsync(ToMessageResponse(message));
+        await NotifyTicketUpdatedAsync(ticket);
+
         return CreatedAtAction(
             nameof(ListMessages),
             new { id = ticket.Id },
@@ -381,7 +400,18 @@ public class TicketsController : ControllerBase
             ? role
             : UserRole.Customer; // fail closed: least privilege
 
-    private TicketResponse ToResponse(Ticket ticket) => new(
+    // Staff and customer audiences get separate payloads: the message
+    // count must not reveal internal notes to the customer.
+    private Task NotifyTicketUpdatedAsync(Ticket ticket) =>
+        _realtime.TicketUpdatedAsync(
+            ToResponse(ticket, includeInternalNotes: true),
+            ToResponse(ticket, includeInternalNotes: false),
+            ticket.CustomerId);
+
+    private TicketResponse ToResponse(Ticket ticket) =>
+        ToResponse(ticket, includeInternalNotes: CurrentRole != UserRole.Customer);
+
+    private TicketResponse ToResponse(Ticket ticket, bool includeInternalNotes) => new(
         ticket.Id,
         ticket.Title,
         ticket.Description,
@@ -393,7 +423,7 @@ public class TicketsController : ControllerBase
         ticket.Customer.Email,
         ticket.AssignedAgentId,
         ticket.AssignedAgent?.FullName,
-        VisibleMessages(ticket).Count(),
+        ticket.Messages.Count(m => includeInternalNotes || !m.IsInternalNote),
         ticket.CreatedAtUtc,
         ticket.UpdatedAtUtc,
         ticket.ResolvedAtUtc);

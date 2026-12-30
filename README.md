@@ -1,12 +1,12 @@
 # SupportDesk AI
 
-> **Status: core ticketing system and real-time updates complete (login, tickets API, React frontend, SignalR). The RAG assistant is in progress.**
+> **Status: core ticketing system, real-time updates and the RAG assistant complete (login, tickets API, React frontend, SignalR, Flask/LangChain assistant). Tests and final polish are in progress.**
 
 ## Overview
 
 SupportDesk AI is a multi-tenant customer support platform: companies (tenants) run their support desks in one system, customers raise tickets, agents reply in real time, and an AI assistant answers from the company's own help documents using retrieval-augmented generation (RAG) with citations.
 
-## What exists now (Phases 1 + 2a + 2b + 3)
+## What exists now (Phases 1 + 2a + 2b + 3 + 4)
 
 - ASP.NET Core Web API project (`src/SupportDesk.Api`, .NET 8)
 - EF Core + SQL Server data layer (`AppDbContext`)
@@ -71,13 +71,35 @@ SupportDesk AI is a multi-tenant customer support platform: companies (tenants) 
     variant for internal notes; automatic reconnect with group rejoin,
     and an honest "live updates off" label if the hub is unreachable
 
-Not built yet: tenants, Python/Flask RAG service, MongoDB chat history, automated tests.
+- AI assistant (Phase 4, `ai-service/`, Python/Flask + LangChain):
+  - Knowledge base of markdown help documents (`ai-service/knowledge_base/`),
+    chunked by section heading so every citation names the exact section
+  - Retrieval is TF-IDF cosine similarity (standard library only, exposed
+    to LangChain as a retriever): keyword-style matching with no embedding
+    API key or vector database needed, which also means no semantic
+    understanding of synonyms
+  - `POST /api/assistant/ask` on the Flask service returns
+    `{answer, mode, citations, history_saved}`; the React chat widget
+    calls it through the ASP.NET API (`POST /api/assistant/ask`, JWT
+    required), so the browser never talks to Flask directly
+  - Honest modes: with `OPENAI_API_KEY` set, a LangChain chain
+    (retriever -> prompt -> chat model) generates an answer grounded in
+    the cited sections (`mode: "llm"`). Without a key, the best-matching
+    help section is returned verbatim with citations
+    (`mode: "extractive"`) — no generated text is faked. If nothing
+    matches, the assistant says so and suggests raising a ticket
+    (`mode: "no_match"`)
+  - Optional MongoDB chat history: set `MONGODB_URI` and each
+    question/answer is stored; without it answers still work and report
+    `history_saved: false`
+  - Optional shared secret (`ASSISTANT_SHARED_SECRET` on Flask,
+    `Assistant:SharedSecret` on the API) so only the API can call it
+
+Not built yet: tenants, automated tests.
 
 ## Planned Features
 
 - Multi-tenant workspaces with tenant isolation
-- LangChain RAG assistant that answers from help-centre documents and cites its sources
-- Chat history stored in MongoDB
 
 ## Tech Stack
 
@@ -98,7 +120,16 @@ Prerequisites: .NET 8 SDK and a local SQL Server instance.
 4. Run the API:
    - `dotnet run --project src/SupportDesk.Api`
 5. Open the Swagger UI URL printed in the console (Development environment) to try the auth endpoints.
-6. Run the React frontend (Node.js 18+):
+6. Run the AI assistant service (Python 3.10+):
+   - `cd ai-service`
+   - `python -m venv .venv && source .venv/bin/activate` (Windows: `.venv\Scripts\activate`)
+   - `pip install -r requirements.txt`
+   - Optional: set `OPENAI_API_KEY` for generated answers (without it the
+     assistant returns the closest help section verbatim), and
+     `MONGODB_URI` for chat history. See `ai-service/.env.example`.
+   - `python app.py` — serves on `http://127.0.0.1:8000`
+     (`GET /health` shows chunk count and what is configured)
+7. Run the React frontend (Node.js 18+):
    - `cd client`
    - `cp .env.example .env` (adjust `VITE_API_BASE_URL` if the API is not on `http://localhost:5000`)
    - `npm install`
@@ -109,7 +140,7 @@ Prerequisites: .NET 8 SDK and a local SQL Server instance.
 - [x] Phase 1 — Foundation: solution structure, database schema, authentication (JWT + refresh-token rotation), roles
 - [x] Phase 2 — Tickets: ticket CRUD, assignment, status workflow *(backend in Phase 2a, React frontend in Phase 2b; tenant isolation not built yet)*
 - [x] Phase 3 — Real-time: SignalR hub for live ticket updates, messages and typing indicators
-- [ ] Phase 4 — AI assistant: Python/Flask microservice, LangChain RAG over help documents, answers with citations, MongoDB chat history
+- [x] Phase 4 — AI assistant: Python/Flask microservice, LangChain RAG over help documents, answers with citations, optional MongoDB chat history *(generated answers need an OpenAI API key; without one the closest help section is returned verbatim)*
 - [ ] Phase 5 — Tests & polish: automated tests, validation, error handling, README/demo updates
 
 ## Architecture

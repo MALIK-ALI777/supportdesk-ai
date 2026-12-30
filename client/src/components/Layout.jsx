@@ -1,5 +1,6 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
+import AssistantWidget from './AssistantWidget.jsx';
 
 export default function Layout() {
   const { user, logout } = useAuth();
@@ -35,6 +36,7 @@ export default function Layout() {
       <main className="page">
         <Outlet />
       </main>
+      <AssistantWidget />
     </div>
   );
 }

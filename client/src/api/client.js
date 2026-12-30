@@ -179,3 +179,10 @@ export const ticketsApi = {
       body: payload,
     }),
 };
+
+export const assistantApi = {
+  // Proxied by the ASP.NET API (JWT required) to the Flask RAG service.
+  // Response: { answer, mode, citations, history_saved, warning? }
+  ask: (question) =>
+    apiRequest('/api/assistant/ask', { method: 'POST', body: { question } }),
+};

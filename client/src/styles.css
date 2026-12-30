@@ -487,3 +487,137 @@ textarea:focus {
   font-style: italic;
   margin: 0 0 0.75rem;
 }
+
+/* Assistant widget (RAG) */
+
+.assistant-widget {
+  position: fixed;
+  right: 1.25rem;
+  bottom: 1.25rem;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+
+.assistant-toggle {
+  box-shadow: 0 8px 24px rgba(23, 36, 47, 0.25);
+}
+
+.assistant-panel {
+  width: min(380px, calc(100vw - 2.5rem));
+  height: min(540px, calc(100vh - 7rem));
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 16px 40px rgba(23, 36, 47, 0.22);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.assistant-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.9rem 1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.assistant-header p {
+  margin: 0.15rem 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.assistant-messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.assistant-suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.assistant-suggestions p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.assistant-suggestion {
+  font: inherit;
+  text-align: left;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.assistant-suggestion:hover {
+  border-color: var(--accent);
+}
+
+.assistant-message {
+  border-radius: 12px;
+  padding: 0.7rem 0.85rem;
+  max-width: 92%;
+}
+
+.assistant-message p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.assistant-message-user {
+  align-self: flex-end;
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.assistant-message-assistant {
+  align-self: flex-start;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.assistant-mode {
+  color: var(--muted);
+  font-size: 0.78rem;
+  margin-top: 0.5rem !important;
+}
+
+.assistant-warning {
+  color: var(--danger);
+  font-size: 0.82rem;
+  margin-top: 0.5rem !important;
+}
+
+.assistant-citations {
+  margin: 0.5rem 0 0;
+  padding-left: 1rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.assistant-form {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.assistant-form input {
+  flex: 1;
+  min-width: 0;
+}

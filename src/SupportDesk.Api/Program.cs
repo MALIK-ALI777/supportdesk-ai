@@ -21,6 +21,19 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 
 builder.Services.AddScoped<AuthService>();
 
+// RAG assistant microservice (Flask). AssistantController proxies to it
+// after JWT auth; 30s timeout so a slow model call fails clearly.
+builder.Services.Configure<AssistantOptions>(
+    builder.Configuration.GetSection(AssistantOptions.SectionName));
+var assistant = builder.Configuration
+    .GetSection(AssistantOptions.SectionName).Get<AssistantOptions>()
+    ?? new AssistantOptions();
+builder.Services.AddHttpClient("Assistant", client =>
+{
+    client.BaseAddress = new Uri(assistant.BaseUrl);
+    client.Timeout = TimeSpan.FromSeconds(30);
+});
+
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>

@@ -1,4 +1,4 @@
-# SupportDesk AI
+# SupportDesk AI — Multi-Tenant Support Ticket System
 
 > **Status: core ticketing system, real-time updates and the RAG assistant complete (login, tickets API, React frontend, SignalR, Flask/LangChain assistant). Tests and final polish are in progress.**
 

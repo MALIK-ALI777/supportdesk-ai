@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SupportDesk AI demo</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #0b1b26;
+    font-family: Inter, system-ui, sans-serif; }
+  #panes { position: absolute; inset: 0 0 92px 0; display: flex; gap: 6px; }
+  .pane { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .label { height: 34px; line-height: 34px; text-align: center; color: #d7f5ef;
+    background: #115e59; font-weight: 700; font-size: 15px; letter-spacing: .02em; }
+  iframe { flex: 1; width: 100%; border: 0; background: #f4f6f8; }
+  #caption { position: absolute; left: 0; right: 0; bottom: 0; height: 92px; display: flex;
+    align-items: center; justify-content: center; padding: 0 40px; text-align: center;
+    color: #fff; font-size: 29px; font-weight: 600; background: #0b1b26; }
+  #card { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 22px; color: #fff; text-align: center;
+    background: #0b1b26; transition: opacity .35s; }
+  #card h1 { font-size: 66px; font-weight: 800; }
+  #card p { font-size: 27px; color: #a7d8d0; font-weight: 500; }
+  #card.hidden { opacity: 0; pointer-events: none; }
+  #cursor { position: absolute; z-index: 4; left: 50%; top: 50%; width: 26px; height: 26px;
+    pointer-events: none; transition: left .5s ease, top .5s ease; }
+  #ring { position: absolute; z-index: 3; width: 40px; height: 40px; margin: -20px 0 0 -20px;
+    border-radius: 50%; border: 3px solid #f59e0b; opacity: 0; pointer-events: none; }
+  #ring.on { animation: tap .45s ease-out; }
+  @keyframes tap { from { opacity: 1; transform: scale(.3); } to { opacity: 0; transform: scale(1.3); } }
+</style>
+</head>
+<body>
+<div id="panes"></div>
+<div id="caption"></div>
+<div id="ring"></div>
+<svg id="cursor" viewBox="0 0 24 24"><path d="M3 2l17 10.500-7.600 1.300 4.200 7.400-3.300 1.800-4.100-7.500L3 21z"
+  fill="#111" stroke="#fff" stroke-width="1.600" stroke-linejoin="round"/></svg>
+<div id="card"></div>
+<script>
+  const $ = (id) => document.getElementById(id);
+  window.stage = {
+    caption(text) { $('caption').textContent = text; },
+    card(title, lines) {
+      const card = $('card');
+      card.replaceChildren();
+      const h = document.createElement('h1');
+      h.textContent = title;
+      card.append(h, ...lines.map((line) => {
+        const p = document.createElement('p');
+        p.textContent = line;
+        return p;
+      }));
+      card.classList.remove('hidden');
+    },
+    hideCard() { $('card').classList.add('hidden'); },
+    layout(panes) {
+      $('panes').replaceChildren(...panes.map(([name, label, url]) => {
+        const pane = document.createElement('div');
+        pane.className = 'pane';
+        const bar = document.createElement('div');
+        bar.className = 'label';
+        bar.textContent = label;
+        const frame = document.createElement('iframe');
+        frame.id = name;
+        frame.src = url;
+        pane.append(bar, frame);
+        return pane;
+      }));
+    },
+    move(x, y) { $('cursor').style.left = `${x - 3}px`; $('cursor').style.top = `${y - 2}px`; },
+    tap() {
+      const ring = $('ring');
+      const cursor = $('cursor').getBoundingClientRect();
+      ring.style.left = `${cursor.left + 3}px`;
+      ring.style.top = `${cursor.top + 2}px`;
+      ring.classList.remove('on');
+      void ring.offsetWidth;
+      ring.classList.add('on');
+    },
+  };
+</script>
+</body>
+</html>

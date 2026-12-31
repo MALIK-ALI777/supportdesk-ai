@@ -1,0 +1,54 @@
+name: Record demo video
+on:
+  push:
+    branches: [phase-5]
+permissions:
+  contents: write
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install recorder, fonts and Python packages
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg xvfb fonts-inter >/dev/null
+          python3 -m venv /tmp/venv
+          /tmp/venv/bin/pip install -q -r ai-service/requirements.txt playwright
+      - name: Start SQL Server, the API, the assistant and the client
+        run: |
+          PASSWORD="Ci-$(openssl rand -hex 12)!"
+          echo "::add-mask::$PASSWORD"
+          docker run -d --name sql -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD="$PASSWORD" -p 1433:1433 mcr.microsoft.com/mssql/server:2022-latest
+          for i in $(seq 1 60); do
+            docker exec sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$PASSWORD" -Q "SELECT 1" >/dev/null 2>&1 && break
+            sleep 2
+          done
+          export Jwt__Key="$(openssl rand -hex 32)"
+          export RateLimiting__AuthPermitPerMinute=200
+          export ConnectionStrings__DefaultConnection="Server=localhost,1433;Database=SupportDeskAi;User Id=sa;Password=$PASSWORD;TrustServerCertificate=True"
+          nohup dotnet run --project src/SupportDesk.Api > /tmp/api.log 2>&1 &
+          (cd ai-service && nohup /tmp/venv/bin/python app.py > /tmp/assistant.log 2>&1 &)
+          (cd client && npm ci && nohup npm run dev -- --host 0.0.0.0 > /tmp/client.log 2>&1 &)
+          for url in http://localhost:5000/health http://localhost:8000/health http://127.0.0.1:5173; do
+            curl -fsS --retry 60 --retry-delay 2 --retry-all-errors "$url" > /dev/null
+          done
+      - name: Record
+        run: |
+          VIDEO_OUT="$GITHUB_WORKSPACE/docs/demo.mp4" xvfb-run -a -s "-screen 0 1920x1080x24" /tmp/venv/bin/python demo-video/record.py
+      - if: failure()
+        run: |
+          tail -n 60 /tmp/api.log /tmp/assistant.log /tmp/client.log
+          mkdir -p demo-video-debug && cp failure.png demo-video-debug/ 2>/dev/null || true
+          git add -f demo-video-debug && git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "ci: recording failure frame" && git push -q || true
+      - name: Save the video to this branch
+        run: |
+          git add -f docs/demo.mp4
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "ci: recorded demo video"
+          git push -q

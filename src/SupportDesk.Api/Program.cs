@@ -1,4 +1,7 @@
+using System.Security.Claims;
 using System.Text;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -13,12 +16,17 @@ builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection(JwtOptio
 var jwt = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>()
     ?? throw new InvalidOperationException("Jwt configuration section is missing.");
 
-if (string.IsNullOrWhiteSpace(jwt.Key) || jwt.Key.Length < 32)
-    throw new InvalidOperationException("Jwt:Key must be at least 32 characters. Set it via user-secrets or environment variables.");
+// The placeholder in appsettings.json is long enough to pass a length check,
+// so reject it by name: it is public on GitHub.
+if (string.IsNullOrWhiteSpace(jwt.Key) || jwt.Key.Length < 32 || jwt.Key.StartsWith("REPLACE_"))
+    throw new InvalidOperationException("Set Jwt:Key to your own secret of at least 32 characters (user-secrets or environment variable).");
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
 
+// The tenant comes from the signed token; AppDbContext filters on it.
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<ITenantContext, HttpTenantContext>();
 builder.Services.AddScoped<AuthService>();
 
 // RAG assistant microservice (Flask). AssistantController proxies to it
@@ -56,6 +64,26 @@ builder.Services
         // endpoints still require the header.
         options.Events = new JwtBearerEvents
         {
+            // A token lives for 15 minutes. Check the account on every use so
+            // a role change or deactivation takes effect at once.
+            OnTokenValidated = async context =>
+            {
+                var principal = context.Principal!;
+                _ = int.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var userId);
+                var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+                var account = await db.Users
+                    .IgnoreQueryFilters()
+                    .Where(u => u.Id == userId)
+                    .Select(u => new { u.IsActive, u.Role, u.TenantId })
+                    .FirstOrDefaultAsync(context.HttpContext.RequestAborted);
+
+                if (account is null || !account.IsActive ||
+                    account.TenantId != principal.GetTenantId() ||
+                    !principal.IsInRole(account.Role.ToString()))
+                {
+                    context.Fail("This session is out of date.");
+                }
+            },
             OnMessageReceived = context =>
             {
                 var accessToken = context.Request.Query["access_token"];
@@ -87,6 +115,26 @@ builder.Services.AddCors(options =>
 builder.Services.AddAuthorization();
 builder.Services.AddSignalR();
 builder.Services.AddSingleton<TicketRealtimeNotifier>();
+builder.Services.AddSingleton<HubConnections>();
+builder.Services.AddProblemDetails();
+
+// Slows down password guessing and invite-code guessing, per client address.
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = async (context, cancellationToken) =>
+        await context.HttpContext.Response.WriteAsJsonAsync(
+            new { message = "Too many attempts. Wait a minute and try again." },
+            cancellationToken);
+    options.AddPolicy("auth", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = context.RequestServices.GetRequiredService<IConfiguration>()
+                .GetValue("RateLimiting:AuthPermitPerMinute", 20),
+            Window = TimeSpan.FromMinutes(1)
+        }));
+});
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
@@ -126,17 +174,46 @@ builder.Services.AddSwaggerGen(options =>
 
 var app = builder.Build();
 
+// Creates or updates the database on start. Switched on by the local launch
+// profile; a real deployment should run migrations as its own step.
+if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
+{
+    using var scope = app.Services.CreateScope();
+    await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.MigrateAsync();
+}
+
+// Unexpected errors are logged in full but the caller only gets a short
+// message, never a stack trace.
+app.UseExceptionHandler(errors => errors.Run(async context =>
+{
+    var error = context.Features.Get<IExceptionHandlerFeature>()?.Error;
+    context.Response.StatusCode = error is BadHttpRequestException bad
+        ? bad.StatusCode
+        : StatusCodes.Status500InternalServerError;
+    await context.Response.WriteAsJsonAsync(new { message = "Something went wrong. Please try again." });
+}));
+
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
     app.UseSwaggerUI();
 }
+else
+{
+    app.UseHttpsRedirection();
+}
 
-app.UseHttpsRedirection();
 app.UseCors("Frontend");
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapControllers();
 app.MapHub<TicketHub>("/hubs/tickets");
 
 app.Run();
+
+// Lets the integration tests start the whole app.
+public partial class Program
+{
+}

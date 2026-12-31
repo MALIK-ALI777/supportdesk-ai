@@ -4,8 +4,9 @@ namespace SupportDesk.Api.Hubs;
 /// SignalR group names, shared by the hub and the notifier so the two
 /// can never drift apart.
 ///
-/// - Staff: every connected Agent/Admin. Ticket create/update/delete
-///   events go here because staff can see all tickets.
+/// - Staff(tenantId): every connected Agent/Admin of one workspace. Ticket
+///   create/update/delete events go here because staff see all of that
+///   workspace's tickets, and no other workspace's.
 /// - Customer(id): one customer's connections. The same events go to
 ///   the ticket owner's group only, so a customer never receives
 ///   another customer's ticket data over the wire.
@@ -16,7 +17,7 @@ namespace SupportDesk.Api.Hubs;
 /// </summary>
 public static class TicketGroups
 {
-    public const string Staff = "staff";
+    public static string Staff(int tenantId) => $"staff-{tenantId}";
 
     public static string Customer(int customerId) => $"customer-{customerId}";
 

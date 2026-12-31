@@ -1,8 +1,10 @@
 namespace SupportDesk.Api.Models;
 
-public class User
+public class User : ITenantOwned
 {
     public int Id { get; set; }
+    public int TenantId { get; set; }
+    public Tenant? Tenant { get; set; }
     public string FullName { get; set; } = string.Empty;
     public string Email { get; set; } = string.Empty;
     public string PasswordHash { get; set; } = string.Empty;

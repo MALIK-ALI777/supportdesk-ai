@@ -8,7 +8,7 @@ namespace SupportDesk.Api.Services;
 /// Pushes saved ticket/message changes to connected clients.
 ///
 /// Audience rules mirror the REST role rules:
-/// - Ticket created/updated/deleted: all staff, plus the owning
+/// - Ticket created/updated/deleted: staff of that workspace, plus the owning
 ///   customer only. Staff and customer payloads are built separately
 ///   because message counts differ (internal notes are staff-only).
 /// - Public message: everyone viewing that ticket.
@@ -24,16 +24,16 @@ public class TicketRealtimeNotifier
     }
 
     public Task TicketCreatedAsync(
-        TicketResponse staffView, TicketResponse customerView, int customerId) =>
-        SendTicketEventAsync("TicketCreated", staffView, customerView, customerId);
+        int tenantId, TicketResponse staffView, TicketResponse customerView, int customerId) =>
+        SendTicketEventAsync("TicketCreated", tenantId, staffView, customerView, customerId);
 
     public Task TicketUpdatedAsync(
-        TicketResponse staffView, TicketResponse customerView, int customerId) =>
-        SendTicketEventAsync("TicketUpdated", staffView, customerView, customerId);
+        int tenantId, TicketResponse staffView, TicketResponse customerView, int customerId) =>
+        SendTicketEventAsync("TicketUpdated", tenantId, staffView, customerView, customerId);
 
-    public async Task TicketDeletedAsync(int ticketId, int customerId)
+    public async Task TicketDeletedAsync(int tenantId, int ticketId, int customerId)
     {
-        await _hub.Clients.Group(TicketGroups.Staff)
+        await _hub.Clients.Group(TicketGroups.Staff(tenantId))
             .SendAsync("TicketDeleted", ticketId);
         await _hub.Clients.Group(TicketGroups.Customer(customerId))
             .SendAsync("TicketDeleted", ticketId);
@@ -49,11 +49,12 @@ public class TicketRealtimeNotifier
 
     private async Task SendTicketEventAsync(
         string eventName,
+        int tenantId,
         TicketResponse staffView,
         TicketResponse customerView,
         int customerId)
     {
-        await _hub.Clients.Group(TicketGroups.Staff)
+        await _hub.Clients.Group(TicketGroups.Staff(tenantId))
             .SendAsync(eventName, staffView);
         await _hub.Clients.Group(TicketGroups.Customer(customerId))
             .SendAsync(eventName, customerView);

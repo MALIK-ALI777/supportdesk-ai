@@ -1,7 +1,9 @@
 using System.Net.Http.Json;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
+using SupportDesk.Api.Data;
 using SupportDesk.Api.DTOs;
 using SupportDesk.Api.Services;
 
@@ -42,7 +44,10 @@ public class AssistantController : ControllerBase
             Content = JsonContent.Create(new
             {
                 question = request.Question.Trim(),
-                top_k = Math.Clamp(request.TopK, 1, 5)
+                top_k = Math.Clamp(request.TopK, 1, 5),
+                // Taken from the token, so stored history is per workspace.
+                tenant_id = User.GetTenantId(),
+                user_id = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!)
             })
         };
         if (!string.IsNullOrWhiteSpace(_options.SharedSecret))

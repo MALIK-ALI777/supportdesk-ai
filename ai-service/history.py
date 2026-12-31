@@ -37,13 +37,22 @@ def _get_collection():
     return _collection
 
 
-def save_exchange(question: str, answer: str, mode: str, citations: list[dict]) -> bool:
+def save_exchange(
+    question: str,
+    answer: str,
+    mode: str,
+    citations: list[dict],
+    tenant_id: int | None = None,
+    user_id: int | None = None,
+) -> bool:
     collection = _get_collection()
     if collection is None:
         return False
     try:
         collection.insert_one(
             {
+                "tenant_id": tenant_id,
+                "user_id": user_id,
                 "question": question,
                 "answer": answer,
                 "mode": mode,

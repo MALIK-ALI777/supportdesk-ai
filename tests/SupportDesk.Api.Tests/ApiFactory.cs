@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using SupportDesk.Api.Data;
 
 namespace SupportDesk.Api.Tests;
@@ -34,6 +35,8 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("RateLimiting:AuthPermitPerMinute", AuthPermitPerMinute.ToString());
         // Nothing listens here, which is what the "assistant is down" test needs.
         builder.UseSetting("Assistant:BaseUrl", "http://127.0.0.1:1");
+
+        builder.ConfigureLogging(logging => logging.AddProvider(new ErrorLog()));
 
         builder.ConfigureTestServices(services =>
         {

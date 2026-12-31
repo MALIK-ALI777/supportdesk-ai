@@ -5,6 +5,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>SupportDesk.Api</RootNamespace>
+    <UserSecretsId>supportdesk-ai-api</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>

@@ -19,6 +19,8 @@ public record AuthResult(bool Succeeded, string? Error, AuthResponse? Response)
 
 public class AuthService
 {
+    private const string EmailTaken = "An account with this email already exists.";
+
     private readonly AppDbContext _db;
     private readonly JwtOptions _jwt;
 
@@ -30,35 +32,67 @@ public class AuthService
 
     public async Task<AuthResult> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken)
     {
-        // Admin accounts are never created through public registration.
-        if (request.Role == UserRole.Admin)
-            return AuthResult.Fail("Admin accounts cannot be created through public registration.");
-
-        if (!Enum.IsDefined(request.Role))
-            return AuthResult.Fail("Invalid role.");
+        var workspaceName = request.WorkspaceName?.Trim();
+        var joinCode = request.JoinCode?.Trim().ToUpperInvariant();
+        var creating = !string.IsNullOrEmpty(workspaceName);
+        var joining = !string.IsNullOrEmpty(joinCode);
+        if (creating == joining)
+            return AuthResult.Fail("Enter either a new workspace name or an invite code.");
 
         var email = NormalizeEmail(request.Email);
-        if (await _db.Users.AnyAsync(u => u.Email == email, cancellationToken))
-            return AuthResult.Fail("An account with this email already exists.");
+        // Emails are unique across all workspaces, so look past the tenant filter.
+        if (await _db.Users.IgnoreQueryFilters().AnyAsync(u => u.Email == email, cancellationToken))
+            return AuthResult.Fail(EmailTaken);
+
+        Tenant tenant;
+        if (creating)
+        {
+            tenant = new Tenant { Name = workspaceName!, JoinCode = JoinCodes.Create() };
+        }
+        else
+        {
+            var existing = await _db.Tenants.FirstOrDefaultAsync(t => t.JoinCode == joinCode, cancellationToken);
+            if (existing is null)
+                return AuthResult.Fail("That invite code is not valid.");
+            tenant = existing;
+        }
 
         var user = new User
         {
             FullName = request.FullName.Trim(),
             Email = email,
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.Password),
-            Role = request.Role
+            // The person who creates a workspace runs it; everyone who joins
+            // starts as a customer until an admin promotes them.
+            Role = creating ? UserRole.Admin : UserRole.Customer,
+            Tenant = tenant
         };
+        if (!creating)
+            user.TenantId = tenant.Id;
 
         _db.Users.Add(user);
-        await _db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // Two sign-ups with the same email at the same moment: the unique
+            // index stops the second one.
+            return AuthResult.Fail(EmailTaken);
+        }
 
-        return AuthResult.Ok(await IssueTokensAsync(user, cancellationToken));
+        return AuthResult.Ok(await IssueTokensAsync(user, tenant.Name, cancellationToken));
     }
 
     public async Task<AuthResult> LoginAsync(LoginRequest request, CancellationToken cancellationToken)
     {
         var email = NormalizeEmail(request.Email);
-        var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == email, cancellationToken);
+        // Nobody is signed in yet, so these lookups cannot use the tenant filter.
+        var user = await _db.Users
+            .IgnoreQueryFilters()
+            .Include(u => u.Tenant)
+            .FirstOrDefaultAsync(u => u.Email == email, cancellationToken);
 
         if (user is null || !user.IsActive ||
             !BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
@@ -66,14 +100,15 @@ public class AuthService
             return AuthResult.Fail("Invalid email or password.");
         }
 
-        return AuthResult.Ok(await IssueTokensAsync(user, cancellationToken));
+        return AuthResult.Ok(await IssueTokensAsync(user, user.Tenant!.Name, cancellationToken));
     }
 
     public async Task<AuthResult> RefreshAsync(string rawRefreshToken, CancellationToken cancellationToken)
     {
         var tokenHash = HashToken(rawRefreshToken);
         var stored = await _db.RefreshTokens
-            .Include(t => t.User)
+            .IgnoreQueryFilters()
+            .Include(t => t.User).ThenInclude(u => u.Tenant)
             .FirstOrDefaultAsync(t => t.TokenHash == tokenHash, cancellationToken);
 
         if (stored is null)
@@ -83,6 +118,7 @@ public class AuthService
         {
             // Reuse of a rotated/revoked token: revoke the whole family for safety.
             var activeTokens = await _db.RefreshTokens
+                .IgnoreQueryFilters()
                 .Where(t => t.UserId == stored.UserId && t.RevokedAtUtc == null)
                 .ToListAsync(cancellationToken);
             foreach (var token in activeTokens)
@@ -94,7 +130,8 @@ public class AuthService
         if (stored.IsExpired || !stored.User.IsActive)
             return AuthResult.Fail("Refresh token has expired. Please log in again.");
 
-        var response = await IssueTokensAsync(stored.User, cancellationToken, saveChanges: false);
+        var response = await IssueTokensAsync(
+            stored.User, stored.User.Tenant!.Name, cancellationToken, saveChanges: false);
 
         stored.RevokedAtUtc = DateTime.UtcNow;
         stored.ReplacedByTokenHash = HashToken(response.RefreshToken);
@@ -107,6 +144,7 @@ public class AuthService
     {
         var tokenHash = HashToken(rawRefreshToken);
         var stored = await _db.RefreshTokens
+            .IgnoreQueryFilters()
             .FirstOrDefaultAsync(t => t.TokenHash == tokenHash, cancellationToken);
 
         if (stored is null || stored.IsRevoked)
@@ -119,12 +157,15 @@ public class AuthService
 
     public async Task<UserResponse?> GetUserAsync(int userId, CancellationToken cancellationToken)
     {
-        var user = await _db.Users.FindAsync(new object[] { userId }, cancellationToken);
-        return user is null ? null : ToResponse(user);
+        var user = await _db.Users
+            .Include(u => u.Tenant)
+            .FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
+        return user is null ? null : ToResponse(user, user.Tenant!.Name);
     }
 
     private async Task<AuthResponse> IssueTokensAsync(
         User user,
+        string workspaceName,
         CancellationToken cancellationToken,
         bool saveChanges = true)
     {
@@ -141,7 +182,8 @@ public class AuthService
         if (saveChanges)
             await _db.SaveChangesAsync(cancellationToken);
 
-        return new AuthResponse(accessToken, rawRefreshToken, expiresAtUtc, ToResponse(user));
+        return new AuthResponse(
+            accessToken, rawRefreshToken, expiresAtUtc, ToResponse(user, workspaceName));
     }
 
     private (string Token, DateTime ExpiresAtUtc) CreateAccessToken(User user)
@@ -157,6 +199,7 @@ public class AuthService
             new Claim(JwtRegisteredClaimNames.Name, user.FullName),
             new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
             new Claim(ClaimTypes.Role, user.Role.ToString()),
+            new Claim(TenantClaims.TenantId, user.TenantId.ToString()),
             new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
         };
 
@@ -187,6 +230,6 @@ public class AuthService
 
     private static string NormalizeEmail(string email) => email.Trim().ToLowerInvariant();
 
-    private static UserResponse ToResponse(User user) =>
-        new(user.Id, user.FullName, user.Email, user.Role.ToString());
+    private static UserResponse ToResponse(User user, string workspaceName) =>
+        new(user.Id, user.FullName, user.Email, user.Role.ToString(), user.TenantId, workspaceName);
 }

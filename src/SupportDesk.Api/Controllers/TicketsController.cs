@@ -10,7 +10,8 @@ using SupportDesk.Api.Services;
 namespace SupportDesk.Api.Controllers;
 
 /// <summary>
-/// Ticket CRUD with role rules enforced on every endpoint:
+/// Ticket CRUD. Every query is limited to the caller's workspace by the
+/// tenant filters in AppDbContext; on top of that, role rules apply:
 /// - Customer: only their own tickets; can create, edit while open, reply,
 ///   and close/reopen. Internal notes are never visible to them.
 /// - Agent: all tickets (assigned or not); can reply, add internal notes,
@@ -57,9 +58,12 @@ public class TicketsController : ControllerBase
             query = query.Where(t => t.AssignedAgentId == null);
         if (!string.IsNullOrWhiteSpace(search))
         {
-            var term = search.Trim();
+            // LIKE is case-insensitive; escape the wildcard characters so
+            // a search for "50%" means exactly that.
+            var pattern = $"%{EscapeLike(search.Trim())}%";
             query = query.Where(t =>
-                t.Title.Contains(term) || t.Description.Contains(term));
+                EF.Functions.Like(t.Title, pattern, "\\") ||
+                EF.Functions.Like(t.Description, pattern, "\\"));
         }
 
         var tickets = await query
@@ -153,6 +157,7 @@ public class TicketsController : ControllerBase
         // Reload with navigations so the response carries names/emails.
         var created = await LoadTicketAsync(ticket.Id, cancellationToken);
         await _realtime.TicketCreatedAsync(
+            created!.TenantId,
             ToResponse(created!, includeInternalNotes: true),
             ToResponse(created!, includeInternalNotes: false),
             created!.CustomerId);
@@ -270,16 +275,17 @@ public class TicketsController : ControllerBase
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int id, CancellationToken cancellationToken)
     {
-        var ticket = await _db.Tickets.FindAsync(new object[] { id }, cancellationToken);
+        var ticket = await _db.Tickets.FirstOrDefaultAsync(t => t.Id == id, cancellationToken);
         if (ticket is null)
             return NotFound();
 
         var customerId = ticket.CustomerId;
+        var tenantId = ticket.TenantId;
 
         // Messages are removed by the cascade delete on TicketMessage.TicketId.
         _db.Tickets.Remove(ticket);
         await _db.SaveChangesAsync(cancellationToken);
-        await _realtime.TicketDeletedAsync(id, customerId);
+        await _realtime.TicketDeletedAsync(tenantId, id, customerId);
 
         return NoContent();
     }
@@ -359,7 +365,14 @@ public class TicketsController : ControllerBase
             ToMessageResponse(message));
     }
 
-    // Customers only ever query their own tickets; staff query all tickets.
+    private static string EscapeLike(string term) => term
+        .Replace("\\", "\\\\")
+        .Replace("%", "\\%")
+        .Replace("_", "\\_")
+        .Replace("[", "\\[");
+
+    // Customers only ever query their own tickets; staff query all tickets
+    // in their workspace.
     // Returning NotFound (not Forbid) for other customers' tickets avoids
     // confirming that a ticket id exists.
     private IQueryable<Ticket> VisibleTickets()
@@ -404,6 +417,7 @@ public class TicketsController : ControllerBase
     // count must not reveal internal notes to the customer.
     private Task NotifyTicketUpdatedAsync(Ticket ticket) =>
         _realtime.TicketUpdatedAsync(
+            ticket.TenantId,
             ToResponse(ticket, includeInternalNotes: true),
             ToResponse(ticket, includeInternalNotes: false),
             ticket.CustomerId);

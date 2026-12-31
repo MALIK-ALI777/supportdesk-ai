@@ -1,8 +1,9 @@
 namespace SupportDesk.Api.Models;
 
-public class TicketMessage
+public class TicketMessage : ITenantOwned
 {
     public int Id { get; set; }
+    public int TenantId { get; set; }
 
     public int TicketId { get; set; }
     public Ticket Ticket { get; set; } = null!;

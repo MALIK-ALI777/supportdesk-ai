@@ -14,18 +14,20 @@ namespace SupportDesk.Api.Hubs;
 /// pushed by TicketsController through TicketRealtimeNotifier after
 /// they are saved, so a live event always reflects stored data.
 ///
-/// The same role rules as the REST API apply here: customers can only
-/// join their own tickets, staff can join any ticket, and internal
-/// notes travel on a staff-only group.
+/// The same rules as the REST API apply here: nobody can join a ticket
+/// from another workspace, customers can only join their own tickets, and
+/// internal notes travel on a staff-only group.
 /// </summary>
 [Authorize]
 public class TicketHub : Hub
 {
     private readonly AppDbContext _db;
+    private readonly HubConnections _connections;
 
-    public TicketHub(AppDbContext db)
+    public TicketHub(AppDbContext db, HubConnections connections)
     {
         _db = db;
+        _connections = connections;
     }
 
     public override async Task OnConnectedAsync()
@@ -34,9 +36,16 @@ public class TicketHub : Hub
         // customer only about their own (see TicketGroups).
         var group = CurrentRole == UserRole.Customer
             ? TicketGroups.Customer(CurrentUserId)
-            : TicketGroups.Staff;
+            : TicketGroups.Staff(CurrentTenantId);
         await Groups.AddToGroupAsync(Context.ConnectionId, group);
+        _connections.Add(CurrentUserId, Context);
         await base.OnConnectedAsync();
+    }
+
+    public override Task OnDisconnectedAsync(Exception? exception)
+    {
+        _connections.Remove(Context.ConnectionId);
+        return base.OnDisconnectedAsync(exception);
     }
 
     /// <summary>Start receiving live messages/typing for one ticket.</summary>
@@ -89,8 +98,12 @@ public class TicketHub : Hub
     // exists, matching the REST API's 404 behaviour.
     private async Task EnsureCanAccessTicketAsync(int ticketId)
     {
+        // A hub call has no ordinary request context, so the tenant is
+        // matched explicitly from the connection's own token.
+        var tenantId = CurrentTenantId;
         var customerId = await _db.Tickets
-            .Where(t => t.Id == ticketId)
+            .IgnoreQueryFilters()
+            .Where(t => t.Id == ticketId && t.TenantId == tenantId)
             .Select(t => (int?)t.CustomerId)
             .FirstOrDefaultAsync();
 
@@ -100,6 +113,8 @@ public class TicketHub : Hub
             throw new HubException("Ticket not available.");
         }
     }
+
+    private int CurrentTenantId => Context.User.GetTenantId();
 
     private int CurrentUserId =>
         int.TryParse(

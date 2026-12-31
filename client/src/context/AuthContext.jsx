@@ -4,6 +4,7 @@ import {
   clearSession,
   getAccessToken,
   getStoredUser,
+  SESSION_EVENT,
   storeSession,
 } from '../api/client.js';
 
@@ -39,6 +40,12 @@ export function AuthProvider({ children }) {
     return () => {
       cancelled = true;
     };
+  }, []);
+
+  useEffect(() => {
+    const onSession = (event) => setUser(event.detail);
+    window.addEventListener(SESSION_EVENT, onSession);
+    return () => window.removeEventListener(SESSION_EVENT, onSession);
   }, []);
 
   const login = useCallback(async (email, password) => {

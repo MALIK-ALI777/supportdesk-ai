@@ -25,10 +25,15 @@ export function getStoredUser() {
   }
 }
 
+// Fired whenever the server sends a new session, so the UI picks up a
+// changed role without a reload.
+export const SESSION_EVENT = 'supportdesk:session';
+
 export function storeSession(authResponse) {
   localStorage.setItem(ACCESS_TOKEN_KEY, authResponse.accessToken);
   localStorage.setItem(REFRESH_TOKEN_KEY, authResponse.refreshToken);
   localStorage.setItem(USER_KEY, JSON.stringify(authResponse.user));
+  globalThis.window?.dispatchEvent(new CustomEvent(SESSION_EVENT, { detail: authResponse.user }));
 }
 
 export function clearSession() {
@@ -178,6 +183,17 @@ export const ticketsApi = {
       method: 'POST',
       body: payload,
     }),
+};
+
+export const workspaceApi = {
+  get: () => apiRequest('/api/workspace'),
+  members: () => apiRequest('/api/workspace/members'),
+  changeRole: (id, role) =>
+    apiRequest(`/api/workspace/members/${id}/role`, {
+      method: 'PATCH',
+      body: { role },
+    }),
+  replaceJoinCode: () => apiRequest('/api/workspace/join-code', { method: 'POST' }),
 };
 
 export const assistantApi = {

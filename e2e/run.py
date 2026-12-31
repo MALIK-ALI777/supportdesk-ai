@@ -180,6 +180,7 @@ def main():
         expect(customer.get_by_text("Closest help section")).to_be_visible()
         expect(customer.get_by_text("tickets.md").first).to_be_visible()
         print("checked: assistant answers with a citation")
+        customer.evaluate("document.querySelector('.assistant-messages').scrollTop = 0")
         shot(customer, "assistant")
 
         admin.get_by_role("link", name="Team").click()

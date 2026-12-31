@@ -72,7 +72,9 @@ def load_chunks(knowledge_base_dir: Path) -> list[Chunk]:
         lines: list[str] = []
 
         def flush() -> None:
-            text = "\n".join(lines).strip()
+            # Join lines that were only wrapped to keep the file readable,
+            # keeping blank lines between paragraphs.
+            text = re.sub(r"(?<!\n)\n(?!\n)", " ", "\n".join(lines).strip())
             if text:
                 chunks.append(Chunk(source=path.name, heading=heading, text=text))
 

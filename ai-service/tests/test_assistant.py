@@ -44,6 +44,12 @@ def test_answers_come_from_the_right_help_file(client, question, source):
     assert body["history_saved"] is False
 
 
+def test_help_text_is_not_broken_into_short_lines(client):
+    body = ask(client, "How do ticket statuses work?").get_json()
+
+    assert "\n" not in body["answer"]
+
+
 def test_it_says_so_when_the_help_documents_have_nothing(client):
     body = ask(client, "zebra migration patterns").get_json()
 

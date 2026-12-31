@@ -41,7 +41,7 @@ jobs:
           done
       - name: Record
         run: |
-          VIDEO_OUT="$GITHUB_WORKSPACE/docs/demo.mp4" xvfb-run -a -s "-screen 0 1920x1080x24" /tmp/venv/bin/python demo-video/record.py
+          VIDEO_OUT="$GITHUB_WORKSPACE/docs/demo.mp4" xvfb-run -a -s "-screen 0 2000x1300x24" /tmp/venv/bin/python demo-video/record.py
       - if: failure()
         run: |
           tail -n 60 /tmp/api.log /tmp/assistant.log /tmp/client.log

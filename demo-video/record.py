@@ -311,38 +311,64 @@ def forget_sessions_in_frames(s):
             frame.evaluate("localStorage.clear()")
 
 
+def open_stage(p):
+    """Open Chrome with a 1920x1080 page area and say where it sits on screen."""
+    browser = p.chromium.launch(
+        channel="chrome",
+        headless=False,
+        args=[
+            "--window-position=0,0", f"--force-device-scale-factor={SCALE}",
+            "--hide-scrollbars", "--disable-features=Translate,PasswordLeakDetection",
+        ],
+        ignore_default_args=["--enable-automation"],
+    )
+    context = browser.new_context(no_viewport=True, timezone_id="Asia/Karachi", locale="en-GB")
+    page = context.new_page()
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_default_timeout(20000)
+    page.goto(STAGE)
+
+    want_w, want_h = round(1920 / SCALE), round(1080 / SCALE)
+    cdp = context.new_cdp_session(page)
+    window = cdp.send("Browser.getWindowForTarget")["windowId"]
+    size = {"width": want_w, "height": want_h + 90}
+    for _ in range(3):
+        cdp.send("Browser.setWindowBounds", {"windowId": window, "bounds": {"left": 0, "top": 0, **size}})
+        page.wait_for_timeout(500)
+        inner = page.evaluate("[innerWidth, innerHeight]")
+        size = {"width": size["width"] + want_w - inner[0], "height": size["height"] + want_h - inner[1]}
+    geometry = page.evaluate(
+        "({x: screenX, y: screenY, ow: outerWidth, oh: outerHeight, iw: innerWidth, ih: innerHeight})")
+    left = round((geometry["x"] + (geometry["ow"] - geometry["iw"]) / 2) * SCALE)
+    top = round((geometry["y"] + geometry["oh"] - geometry["ih"]) * SCALE)
+    print("page", geometry, "grab at", left, top)
+    return browser, page, (left, top)
+
+
+def start_recording(origin):
+    return subprocess.Popen([
+        "ffmpeg", "-y", "-loglevel", "error", "-f", "x11grab", "-draw_mouse", "0",
+        "-framerate", "30", "-video_size", "1920x1080",
+        "-i", f"{os.environ['DISPLAY']}+{origin[0]},{origin[1]}",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p", "raw.mp4",
+    ])
+
+
+def stop_recording(recorder):
+    recorder.send_signal(signal.SIGINT)
+    recorder.wait(timeout=60)
+
+
 def main():
     serve_stage()
     with sync_playwright() as p:
-        browser = p.chromium.launch(
-            channel="chrome",
-            headless=False,
-            args=[
-                "--kiosk", "--window-position=0,0", "--window-size=1920,1080",
-                f"--force-device-scale-factor={SCALE}",
-                "--disable-infobars", "--hide-scrollbars",
-                "--disable-features=Translate,PasswordLeakDetection",
-            ],
-            ignore_default_args=["--enable-automation"],
-        )
-        context = browser.new_context(no_viewport=True, timezone_id="Asia/Karachi", locale="en-GB")
-        page = context.new_page()
-        page.on("pageerror", lambda error: errors.append(str(error)))
-        page.set_default_timeout(20000)
-        page.goto(STAGE)
+        browser, page, origin = open_stage(p)
         s = Stage(page)
         s.card("SupportDesk AI", [
             "A multi-tenant support ticket system",
             "React · ASP.NET Core 8 · SQL Server · SignalR · Python",
-        ], 0.3)
-        print("viewport", page.evaluate("[innerWidth, innerHeight]"))
-
-        recorder = subprocess.Popen([
-            "ffmpeg", "-y", "-loglevel", "error", "-f", "x11grab", "-draw_mouse", "0",
-            "-framerate", "30", "-video_size", "1920x1080", "-i", os.environ["DISPLAY"],
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p",
-            "raw.mp4",
-        ])
+        ], 0.5)
+        recorder = start_recording(origin)
         try:
             s.wait(4.0)
             story(s, page)
@@ -350,8 +376,7 @@ def main():
             page.screenshot(path="failure.png")
             raise
         finally:
-            recorder.send_signal(signal.SIGINT)
-            recorder.wait(timeout=60)
+            stop_recording(recorder)
         browser.close()
 
     subprocess.run([

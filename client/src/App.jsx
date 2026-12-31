@@ -6,6 +6,7 @@ import LoginPage from './pages/LoginPage.jsx';
 import NewTicketPage from './pages/NewTicketPage.jsx';
 import RegisterPage from './pages/RegisterPage.jsx';
 import TicketDetailPage from './pages/TicketDetailPage.jsx';
+import TeamPage from './pages/TeamPage.jsx';
 import TicketsPage from './pages/TicketsPage.jsx';
 
 function NotFoundPage() {
@@ -33,6 +34,7 @@ export default function App() {
           <Route path="/tickets" element={<TicketsPage />} />
           <Route path="/tickets/new" element={<NewTicketPage />} />
           <Route path="/tickets/:id" element={<TicketDetailPage />} />
+          <Route path="/team" element={<TeamPage />} />
         </Route>
       </Route>
       <Route path="*" element={<NotFoundPage />} />

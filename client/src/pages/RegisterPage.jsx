@@ -8,9 +8,11 @@ export default function RegisterPage() {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  // Public registration can create Customer or Agent accounts;
-  // the API refuses Admin sign-ups.
-  const [role, setRole] = useState('Customer');
+  // Either start a new workspace (you become its admin) or join one with
+  // an invite code (you join as a customer). The API decides the role.
+  const [mode, setMode] = useState('create');
+  const [workspaceName, setWorkspaceName] = useState('');
+  const [joinCode, setJoinCode] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -25,7 +27,9 @@ export default function RegisterPage() {
         fullName: fullName.trim(),
         email: email.trim(),
         password,
-        role,
+        ...(mode === 'create'
+          ? { workspaceName: workspaceName.trim() }
+          : { joinCode: joinCode.trim() }),
       });
       navigate('/', { replace: true });
     } catch (err) {
@@ -39,7 +43,25 @@ export default function RegisterPage() {
     <main className="auth-page">
       <form className="auth-card" onSubmit={handleSubmit}>
         <h1>Create your account</h1>
-        <p className="auth-subtitle">Register as a customer raising tickets, or as an agent answering them.</p>
+        <p className="auth-subtitle">Start a support desk for your company, or join one you were invited to.</p>
+        <div className="mode-switch" role="group" aria-label="How to register">
+          <button
+            type="button"
+            className={`button${mode === 'create' ? ' button-primary' : ''}`}
+            aria-pressed={mode === 'create'}
+            onClick={() => setMode('create')}
+          >
+            Create a workspace
+          </button>
+          <button
+            type="button"
+            className={`button${mode === 'join' ? ' button-primary' : ''}`}
+            aria-pressed={mode === 'join'}
+            onClick={() => setMode('join')}
+          >
+            Join with a code
+          </button>
+        </div>
         {error && <p className="form-error" role="alert">{error}</p>}
         <label>
           Full name
@@ -72,13 +94,30 @@ export default function RegisterPage() {
             onChange={(event) => setPassword(event.target.value)}
           />
         </label>
-        <label>
-          I am registering as
-          <select value={role} onChange={(event) => setRole(event.target.value)}>
-            <option value="Customer">Customer</option>
-            <option value="Agent">Agent</option>
-          </select>
-        </label>
+        {mode === 'create' ? (
+          <label>
+            Company or workspace name
+            <input
+              required
+              maxLength={100}
+              autoComplete="organization"
+              value={workspaceName}
+              onChange={(event) => setWorkspaceName(event.target.value)}
+            />
+          </label>
+        ) : (
+          <label>
+            Invite code (from your workspace admin)
+            <input
+              required
+              maxLength={20}
+              autoCapitalize="characters"
+              spellCheck={false}
+              value={joinCode}
+              onChange={(event) => setJoinCode(event.target.value.toUpperCase())}
+            />
+          </label>
+        )}
         <button type="submit" className="button button-primary" disabled={submitting}>
           {submitting ? 'Creating account…' : 'Register'}
         </button>

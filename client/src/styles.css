@@ -621,3 +621,46 @@ textarea:focus {
   flex: 1;
   min-width: 0;
 }
+
+/* Workspaces */
+.brand-workspace {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.mode-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+.invite-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.invite-card > div {
+  flex: 1 1 16rem;
+}
+
+.invite-card h2,
+.invite-card p {
+  margin: 0;
+}
+
+.invite-code {
+  font-size: 1.25rem;
+  letter-spacing: 0.12em;
+  padding: 0.35rem 0.75rem;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+}
+
+.member-row .ticket-meta {
+  overflow-wrap: anywhere;
+}

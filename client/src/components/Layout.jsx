@@ -3,7 +3,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import AssistantWidget from './AssistantWidget.jsx';
 
 export default function Layout() {
-  const { user, logout } = useAuth();
+  const { user, isStaff, logout } = useAuth();
   const navigate = useNavigate();
 
   async function handleLogout() {
@@ -16,6 +16,7 @@ export default function Layout() {
       <header className="topbar">
         <NavLink to="/" className="brand">
           SupportDesk AI
+          <span className="brand-workspace">{user.workspaceName}</span>
         </NavLink>
         <nav className="topnav">
           <NavLink to="/" end>
@@ -23,6 +24,7 @@ export default function Layout() {
           </NavLink>
           <NavLink to="/tickets">Tickets</NavLink>
           <NavLink to="/tickets/new">New ticket</NavLink>
+          {isStaff && <NavLink to="/team">Team</NavLink>}
         </nav>
         <div className="topbar-user">
           <span className="user-chip">

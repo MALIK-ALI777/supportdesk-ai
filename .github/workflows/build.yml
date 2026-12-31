@@ -1,15 +1,65 @@
 name: Build
 on:
   push:
-    branches: [main]
   pull_request:
+permissions:
+  contents: read
+
 jobs:
-  build:
+  api:
+    name: API tests (${{ matrix.database }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [SQLite, SQL Server]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
-      - run: dotnet restore src/SupportDesk.Api/SupportDesk.Api.csproj
-      - run: dotnet build src/SupportDesk.Api/SupportDesk.Api.csproj --configuration Release --no-restore
+      - name: Start SQL Server
+        if: matrix.database == 'SQL Server'
+        run: |
+          PASSWORD="Ci-$(openssl rand -hex 12)!"
+          echo "::add-mask::$PASSWORD"
+          docker run -d --name sql -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD="$PASSWORD" -p 1433:1433 mcr.microsoft.com/mssql/server:2022-latest
+          for i in $(seq 1 60); do
+            docker exec sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$PASSWORD" -Q "SELECT 1" >/dev/null 2>&1 && break
+            sleep 2
+          done
+          echo "TEST_SQLSERVER=Server=localhost,1433;User Id=sa;Password=$PASSWORD;TrustServerCertificate=True" >> "$GITHUB_ENV"
+      - run: dotnet test SupportDesk.sln --configuration Release --logger GitHubActions
+
+  assistant:
+    name: Assistant tests (Python)
+    runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:7
+        ports: ['27017:27017']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r ai-service/requirements-dev.txt
+      - run: pytest -q
+        working-directory: ai-service
+        env:
+          TEST_MONGODB_URI: mongodb://localhost:27017
+
+  client:
+    name: React client
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+        working-directory: client
+      - run: npm test
+        working-directory: client
+      - run: npm run build
+        working-directory: client

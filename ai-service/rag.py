@@ -142,13 +142,13 @@ def build_langchain_retriever(index: TfidfIndex, top_k: int = 3):
     """
     from langchain_core.documents import Document
     from langchain_core.retrievers import BaseRetriever
+    from pydantic import ConfigDict
 
     class KnowledgeBaseRetriever(BaseRetriever):
+        model_config = ConfigDict(arbitrary_types_allowed=True)
+
         index: TfidfIndex
         top_k: int = 3
-
-        class Config:
-            arbitrary_types_allowed = True
 
         def _get_relevant_documents(self, query, *, run_manager=None):
             return [
@@ -162,20 +162,32 @@ def build_langchain_retriever(index: TfidfIndex, top_k: int = 3):
     return KnowledgeBaseRetriever(index=index, top_k=top_k)
 
 
-def generate_answer(question: str, matches: list[tuple[Chunk, float]]) -> str:
-    """Run the LangChain RAG chain. Requires OPENAI_API_KEY.
+def format_sections(documents) -> str:
+    """Number the sections the same way the API numbers its citations."""
+    return "\n\n".join(
+        f"[{i}] {doc.metadata['heading']} ({doc.metadata['source']})\n{doc.page_content}"
+        for i, doc in enumerate(documents, start=1)
+    )
 
-    The prompt pins the model to the retrieved sections and to the
-    citation numbers the API returns alongside the answer.
+
+def generate_answer(question: str, index: TfidfIndex, top_k: int = 3, model=None) -> str:
+    """Run the LangChain RAG chain: retriever -> prompt -> model -> text.
+
+    Needs OPENAI_API_KEY unless a chat model is passed in (the tests pass
+    a fake one). The prompt pins the model to the retrieved sections.
     """
     from langchain_core.output_parsers import StrOutputParser
     from langchain_core.prompts import ChatPromptTemplate
-    from langchain_openai import ChatOpenAI
+    from langchain_core.runnables import RunnableLambda, RunnablePassthrough
 
-    context = "\n\n".join(
-        f"[{i}] {chunk.heading} ({chunk.source})\n{chunk.text}"
-        for i, (chunk, _score) in enumerate(matches, start=1)
-    )
+    if model is None:
+        from langchain_openai import ChatOpenAI
+
+        model = ChatOpenAI(
+            model=os.environ.get("OPENAI_MODEL", "gpt-4o-mini"),
+            temperature=0,
+        )
+
     prompt = ChatPromptTemplate.from_messages(
         [
             (
@@ -190,9 +202,14 @@ def generate_answer(question: str, matches: list[tuple[Chunk, float]]) -> str:
             ("human", "{question}"),
         ]
     )
-    model = ChatOpenAI(
-        model=os.environ.get("OPENAI_MODEL", "gpt-4o-mini"),
-        temperature=0,
+    retriever = build_langchain_retriever(index, top_k)
+    chain = (
+        {
+            "context": retriever | RunnableLambda(format_sections),
+            "question": RunnablePassthrough(),
+        }
+        | prompt
+        | model
+        | StrOutputParser()
     )
-    chain = prompt | model | StrOutputParser()
-    return chain.invoke({"context": context, "question": question}).strip()
+    return chain.invoke(question).strip()

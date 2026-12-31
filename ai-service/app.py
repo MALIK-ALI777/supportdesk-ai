@@ -97,7 +97,7 @@ def ask():
         )
     elif os.environ.get("OPENAI_API_KEY"):
         try:
-            answer = generate_answer(question, matches)
+            answer = generate_answer(question, index, top_k)
             mode = "llm"
         except Exception:
             logger.exception("LLM answer failed; falling back to extractive")
@@ -110,7 +110,15 @@ def ask():
         answer = matches[0][0].text
         mode = "extractive"
 
-    history_saved = history.save_exchange(question, answer, mode, citations)
+    # Sent by the API from the caller's token; used only to label history.
+    history_saved = history.save_exchange(
+        question,
+        answer,
+        mode,
+        citations,
+        tenant_id=payload.get("tenant_id"),
+        user_id=payload.get("user_id"),
+    )
     response = {
         "answer": answer,
         "mode": mode,

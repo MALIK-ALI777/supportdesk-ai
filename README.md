@@ -1,151 +1,135 @@
 # SupportDesk AI — Multi-Tenant Support Ticket System
 
-> **Status: core ticketing system, real-time updates and the RAG assistant complete (login, tickets API, React frontend, SignalR, Flask/LangChain assistant). Tests and final polish are in progress.**
+[![Build](https://github.com/MALIK-ALI777/supportdesk-ai/actions/workflows/build.yml/badge.svg)](https://github.com/MALIK-ALI777/supportdesk-ai/actions/workflows/build.yml)
 
-## Overview
+A support desk that many companies can share without ever seeing each
+other's data. Customers raise tickets, agents reply in real time, and a
+help assistant answers questions from the help documents and shows its
+sources.
 
-SupportDesk AI is a multi-tenant customer support platform: companies (tenants) run their support desks in one system, customers raise tickets, agents reply in real time, and an AI assistant answers from the company's own help documents using retrieval-augmented generation (RAG) with citations.
+**Stack:** ASP.NET Core 8 · Entity Framework Core · SQL Server · SignalR ·
+React · Python/Flask · LangChain · MongoDB (optional) · GitHub Actions
 
-## What exists now (Phases 1 + 2a + 2b + 3 + 4)
+![Ticket conversation with live replies and a staff-only note](docs/screenshots/ticket-conversation.png)
 
-- ASP.NET Core Web API project (`src/SupportDesk.Api`, .NET 8)
-- EF Core + SQL Server data layer (`AppDbContext`)
-- `User` and `RefreshToken` models; roles as an enum (`Admin`, `Agent`, `Customer`) carried in JWT role claims
-- Authentication endpoints:
-  - `POST /api/auth/register` (public registration cannot create Admin accounts)
-  - `POST /api/auth/login`
-  - `POST /api/auth/refresh` (refresh-token rotation with reuse detection; only token hashes are stored)
-  - `POST /api/auth/logout` (revokes the refresh token)
-  - `GET /api/auth/me` (requires a valid access token)
+| Dashboard | Help assistant |
+| --- | --- |
+| ![Dashboard with ticket counts](docs/screenshots/dashboard.png) | ![Assistant answer with cited help sections](docs/screenshots/assistant.png) |
+| **Ticket queue** | **Team and invite code** |
+| ![Ticket list with search and filters](docs/screenshots/tickets.png) | ![Team page where an admin changes roles](docs/screenshots/team.png) |
+
+*Screenshots are taken by the end-to-end test, using demo data.*
+
+## Features
+
+- **Workspaces.** Creating a workspace makes you its admin. Others join with
+  an invite code as customers, and an admin can promote them.
+- **Three roles.** Customers see only their own tickets. Agents see the whole
+  workspace, assign tickets and write internal notes. Admins can also delete
+  tickets, change roles and replace the invite code.
+- **Tickets.** Status, priority and category, assignment, conversation,
+  search and filters. A reply moves the status to show whose turn it is.
+- **Live updates.** New tickets, replies, status changes and typing indicators
+  arrive over SignalR without a reload.
+- **Help assistant.** Retrieval over the help documents in
+  `ai-service/knowledge_base/`, with a citation for every answer.
+
+## How tenants are kept apart
+
+- The workspace id is inside the signed access token. It is never read from a
+  URL or request body.
+- Entity Framework global query filters limit every query for users, tickets,
+  messages and refresh tokens to that workspace.
+- Saving a row that belongs to another workspace throws.
+- SignalR groups are per workspace, and joining a ticket checks the tenant.
+- Another workspace's ids answer `404`, the same as ids that do not exist.
+- Integration tests try each ticket endpoint and the live connection from a
+  second company's admin.
+
+## Security
+
 - BCrypt password hashing
-- Swagger UI with Bearer (JWT) support in Development
-- GitHub Actions workflow that restores and builds the API with .NET 8 on push/pull request
-- Ticket backend (Phase 2a): `Ticket` and `TicketMessage` models with status
-  (`Open`, `InProgress`, `WaitingOnCustomer`, `Resolved`, `Closed`) and
-  priority (`Low`, `Medium`, `High`, `Urgent`) enums, stored as strings
-- Ticket endpoints (all require a JWT; enums travel as names in JSON):
-  - `GET /api/tickets` — list with `status`, `priority`, `search`,
-    `assignedToMe` and `unassignedOnly` filters
-  - `GET /api/tickets/stats` — role-scoped counts for the dashboard
-  - `GET /api/tickets/{id}` — ticket detail with its messages
-  - `POST /api/tickets` — create (staff can create on behalf of a customer)
-  - `PUT /api/tickets/{id}` — partial update of title/description/priority/category
-  - `PATCH /api/tickets/{id}/status` — status change
-  - `PATCH /api/tickets/{id}/assign` — assign/unassign (Agent/Admin only)
-  - `DELETE /api/tickets/{id}` — delete (Admin only)
-  - `GET /api/tickets/{id}/messages` and `POST /api/tickets/{id}/messages`
-- Role rules enforced in the controller: customers only ever see and edit
-  their own tickets (other customers' ticket ids return 404), agents see all
-  tickets, only admins can delete. Internal notes are staff-only and never
-  shown to customers. Replies move the status between `InProgress` and
-  `WaitingOnCustomer` so it reflects whose turn it is.
-
-- React frontend (Phase 2b, `client/`, Vite + JavaScript, no TypeScript):
-  - Login/register pages (public registration offers Customer or Agent;
-    the API refuses Admin sign-ups), protected routes, session restore on
-    reload via `GET /api/auth/me`
-  - API client with JWT bearer auth and one automatic refresh-token
-    rotation + retry on a 401 (concurrent 401s share a single refresh)
-  - Dashboard with role-scoped ticket counts from `GET /api/tickets/stats`
-    (staff also see unassigned / assigned-to-me) and recently updated tickets
-  - Ticket list with search and status/priority filters (staff also get
-    assigned-to-me / unassigned queue filters)
-  - Ticket detail with conversation, reply box, status change
-    (customers only close/reopen, matching the API rules), assign-to-me /
-    unassign for staff, staff-only internal notes, edit form, and
-    admin-only delete
-  - New-ticket form with category and priority
-  - The API allows the Vite dev origin (`http://localhost:5173`) via CORS
-
-- Real-time updates (Phase 3, SignalR):
-  - `TicketHub` at `/hubs/tickets`, JWT-authenticated (the React client
-    passes the token via SignalR's `accessTokenFactory`; the API only
-    accepts the query-string token form on hub paths)
-  - Role-scoped groups: staff receive every ticket event, a customer
-    only events for their own tickets, and internal notes are pushed
-    only to staff viewing that ticket
-  - Ticket create/update/status/assign/delete and new messages are
-    broadcast after they are saved, so dashboards, ticket lists and
-    the open ticket refresh live without a reload
-  - Typing indicators on the ticket page, including a staff-only
-    variant for internal notes; automatic reconnect with group rejoin,
-    and an honest "live updates off" label if the hub is unreachable
-
-- AI assistant (Phase 4, `ai-service/`, Python/Flask + LangChain):
-  - Knowledge base of markdown help documents (`ai-service/knowledge_base/`),
-    chunked by section heading so every citation names the exact section
-  - Retrieval is TF-IDF cosine similarity (standard library only, exposed
-    to LangChain as a retriever): keyword-style matching with no embedding
-    API key or vector database needed, which also means no semantic
-    understanding of synonyms
-  - `POST /api/assistant/ask` on the Flask service returns
-    `{answer, mode, citations, history_saved}`; the React chat widget
-    calls it through the ASP.NET API (`POST /api/assistant/ask`, JWT
-    required), so the browser never talks to Flask directly
-  - Honest modes: with `OPENAI_API_KEY` set, a LangChain chain
-    (retriever -> prompt -> chat model) generates an answer grounded in
-    the cited sections (`mode: "llm"`). Without a key, the best-matching
-    help section is returned verbatim with citations
-    (`mode: "extractive"`) — no generated text is faked. If nothing
-    matches, the assistant says so and suggests raising a ticket
-    (`mode: "no_match"`)
-  - Optional MongoDB chat history: set `MONGODB_URI` and each
-    question/answer is stored; without it answers still work and report
-    `history_saved: false`
-  - Optional shared secret (`ASSISTANT_SHARED_SECRET` on Flask,
-    `Assistant:SharedSecret` on the API) so only the API can call it
-
-Not built yet: tenants, automated tests.
-
-## Planned Features
-
-- Multi-tenant workspaces with tenant isolation
-
-## Tech Stack
-
-C# · ASP.NET Core Web API · Entity Framework Core · SQL Server · JWT · SignalR · React · JavaScript · Python · Flask · LangChain · RAG · MongoDB · Git/GitHub
+- 15-minute access tokens; refresh tokens rotate, and reusing an old one ends
+  every session. Only token hashes are stored.
+- Role changes take effect at once, including on open live connections
+- Rate limiting on sign-in and registration
+- The API refuses to start with the placeholder signing key
+- Errors return a short message, never a stack trace
 
 ## Run locally
 
-Prerequisites: .NET 8 SDK and a local SQL Server instance.
+You need the .NET 8 SDK, SQL Server (Express is fine), Node.js 20+ and
+Python 3.10+. Use three terminals, all started in the repository folder.
 
-1. Set the connection string in `src/SupportDesk.Api/appsettings.json` (`ConnectionStrings:DefaultConnection`), or override it with the environment variable `ConnectionStrings__DefaultConnection`.
-2. Set a real JWT signing key (at least 32 characters) via user-secrets or environment variable — never commit a real secret:
-   - `dotnet user-secrets set "Jwt:Key" "<your-long-random-secret>" --project src/SupportDesk.Api`
-   - or set environment variable `Jwt__Key`.
-3. Create the database schema with EF Core migrations:
-   - `dotnet tool install --global dotnet-ef` (once)
-   - `dotnet ef migrations add InitialCreate --project src/SupportDesk.Api` (use a new migration name, e.g. `AddTickets`, when adding the ticket tables to an existing database)
-   - `dotnet ef database update --project src/SupportDesk.Api`
-4. Run the API:
-   - `dotnet run --project src/SupportDesk.Api`
-5. Open the Swagger UI URL printed in the console (Development environment) to try the auth endpoints.
-6. Run the AI assistant service (Python 3.10+):
-   - `cd ai-service`
-   - `python -m venv .venv && source .venv/bin/activate` (Windows: `.venv\Scripts\activate`)
-   - `pip install -r requirements.txt`
-   - Optional: set `OPENAI_API_KEY` for generated answers (without it the
-     assistant returns the closest help section verbatim), and
-     `MONGODB_URI` for chat history. See `ai-service/.env.example`.
-   - `python app.py` — serves on `http://127.0.0.1:8000`
-     (`GET /health` shows chunk count and what is configured)
-7. Run the React frontend (Node.js 18+):
-   - `cd client`
-   - `cp .env.example .env` (adjust `VITE_API_BASE_URL` if the API is not on `http://localhost:5000`)
-   - `npm install`
-   - `npm run dev` — then open `http://localhost:5173`
+**1. API** (terminal 1)
 
-## Roadmap (Phases)
+```powershell
+dotnet user-secrets set "Jwt:Key" "<any long random text, 32+ characters>" --project src/SupportDesk.Api
+dotnet run --project src/SupportDesk.Api
+```
 
-- [x] Phase 1 — Foundation: solution structure, database schema, authentication (JWT + refresh-token rotation), roles
-- [x] Phase 2 — Tickets: ticket CRUD, assignment, status workflow *(backend in Phase 2a, React frontend in Phase 2b; tenant isolation not built yet)*
-- [x] Phase 3 — Real-time: SignalR hub for live ticket updates, messages and typing indicators
-- [x] Phase 4 — AI assistant: Python/Flask microservice, LangChain RAG over help documents, answers with citations, optional MongoDB chat history *(generated answers need an OpenAI API key; without one the closest help section is returned verbatim)*
-- [ ] Phase 5 — Tests & polish: automated tests, validation, error handling, README/demo updates
+The database and tables are created on the first start. The API listens on
+`http://localhost:5000`, with Swagger at `/swagger`. For SQL Server Express,
+first set the connection string:
 
-## Architecture
+```powershell
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=.\SQLEXPRESS;Database=SupportDeskAi;Trusted_Connection=True;TrustServerCertificate=True" --project src/SupportDesk.Api
+```
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+**2. Help assistant** (terminal 2)
+
+```powershell
+cd ai-service
+python -m venv .venv
+.venv\Scripts\activate          # macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+python app.py
+```
+
+**3. React client** (terminal 3)
+
+```powershell
+cd client
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173` and choose **Create a workspace**.
+
+### Optional settings for the assistant
+
+Set these as environment variables before `python app.py`
+(see `ai-service/.env.example`):
+
+| Variable | Effect |
+| --- | --- |
+| `OPENAI_API_KEY` | Answers are written by the model from the retrieved sections. Without it, the closest section is shown word for word. |
+| `MONGODB_URI` | Questions and answers are stored, tagged with the workspace. |
+| `ASSISTANT_SHARED_SECRET` | Only callers that send this secret are served. Set the same value as `Assistant:SharedSecret` on the API. |
+
+## Tests
+
+```powershell
+dotnet test                                   # API: auth, roles, tenant isolation, live updates
+cd ai-service; pip install -r requirements-dev.txt; pytest
+cd client; npm test
+```
+
+`dotnet test` uses a temporary SQLite database, so it needs no setup. GitHub
+Actions also runs the same tests on SQL Server, and then starts every service
+and drives the app in a real browser (`e2e/run.py`).
+
+## Current limits
+
+- The help documents describe SupportDesk itself and are shared by all
+  workspaces; companies cannot upload their own yet.
+- Retrieval matches words (TF-IDF), so it does not understand synonyms.
+- No email: no password reset or ticket notifications.
+- Live updates assume a single API server.
+
+## More
+
+[Architecture and request flow](docs/ARCHITECTURE.md)
 
 ## Author
 

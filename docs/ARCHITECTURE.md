@@ -1,29 +1,45 @@
-# SupportDesk AI — Planned Architecture
-
-Status: In Progress (Phase 1 auth, Phase 2 tickets backend + React frontend, Phase 3 SignalR realtime and Phase 4 RAG assistant landed; tests/polish next).
+# SupportDesk AI — Architecture
 
 ## Components
 
-1. **React frontend** — Admin/Agent/Customer dashboards, ticket views, live chat UI. *(Phase 2b: Vite + JavaScript app in `client/` — login/register, role-aware dashboard, ticket list/detail/create, internal notes for staff; live updates and typing indicators wired in Phase 3)*
-2. **ASP.NET Core Web API** — tenants, users, roles, tickets; Entity Framework Core over SQL Server; JWT access tokens with rotating refresh tokens; role-based authorization (Admin/Agent/Customer); tenant isolation enforced on every query. *(Phase 1: users, roles, JWT + refresh-token rotation; Phase 2a: ticket CRUD, assignment, status workflow and internal notes with role rules — customers own-tickets only, agents all tickets, admins delete)*
-3. **SignalR hubs** — real-time ticket updates, agent/customer chat, notifications. *(Phase 3: `TicketHub` at `/hubs/tickets` — JWT auth, role-scoped groups (staff all tickets, customer own tickets only, internal notes staff-only), ticket/message broadcasts after save, typing indicators, automatic reconnect in React)*
-4. **Python/Flask AI microservice** — LangChain RAG pipeline over help-centre documents; answers include citations to source chunks; called by the API over HTTP. *(Phase 4: `ai-service/` — markdown knowledge base chunked by heading, TF-IDF retrieval exposed as a LangChain retriever, generated answers only when `OPENAI_API_KEY` is set, otherwise the best-matching section verbatim; ASP.NET `AssistantController` proxies behind JWT with an optional shared secret)*
-5. **MongoDB** — chat history and AI conversation logs. *(Phase 4: optional — stored only when `MONGODB_URI` is set; answers work without it)*
-6. **SQL Server** — tenants, users, roles, tickets, messages metadata, refresh tokens. *(Phase 1: users + refresh tokens; Phase 2a: tickets + ticket messages)*
+| Part | Folder | Role |
+| --- | --- | --- |
+| React client | `client/` | Sign-up, dashboard, tickets, team page, assistant widget |
+| ASP.NET Core API | `src/SupportDesk.Api/` | Authentication, roles, tenant isolation, tickets, SignalR hub |
+| SQL Server | | Tenants, users, tickets, messages, refresh token hashes |
+| Flask assistant | `ai-service/` | Retrieval over help documents, optional LangChain answer |
+| MongoDB (optional) | | Assistant question and answer history |
 
-## Request Flow
+## Data model
 
-Customer raises ticket (React) -> API validates JWT -> ticket saved (SQL Server) -> SignalR notifies staff and the owning customer -> agent replies, pushed live to everyone viewing the ticket -> AI assistant answers from help docs via the Flask RAG service with citations (proxied by the API after JWT auth) -> conversation stored in MongoDB when configured. Tenant validation joins this flow when tenants are built.
+```
+Tenant 1──* User 1──* RefreshToken
+Tenant 1──* Ticket 1──* TicketMessage
+User   1──* Ticket   (as customer, and as assigned agent)
+```
 
-## Security Notes
+`User`, `Ticket` and `TicketMessage` carry a `TenantId`.
 
-- Short-lived JWT access tokens (15 minutes by default), rotating refresh tokens with reuse detection; only SHA-256 hashes of refresh tokens are stored
-- Passwords hashed with BCrypt
-- Public registration cannot create Admin accounts
-- Role checks on every endpoint and hub method; customers are scoped to their own tickets and internal notes are staff-only, including over SignalR groups *(tenant scoping not built yet)*
-- SignalR hub requires the same JWT; the query-string token form browsers need for WebSockets is accepted only on `/hubs` paths
-- Input validation and consistent error responses
+## Request flow
 
-## Phases
+1. The client signs in and receives an access token holding the user id, role
+   and `tenant_id`.
+2. On every request the API checks the token, then checks that the account is
+   still active with the same role and tenant.
+3. `AppDbContext` applies the tenant filter to each query; controllers then
+   apply the role rules.
+4. After a change is saved, `TicketRealtimeNotifier` sends it to the groups
+   allowed to see it: the workspace's staff, the owning customer, and viewers
+   of that ticket. Internal notes go to the staff-only group.
+5. Assistant questions go through the API to the Flask service, so the browser
+   never talks to it directly.
 
-Phase 1 foundation/auth, Phase 2 tickets, Phase 3 SignalR realtime, Phase 4 RAG assistant, Phase 5 tests & polish. See README roadmap.
+## Choices worth knowing
+
+- **One database, shared tables.** Simple to run; isolation is enforced by
+  query filters and a write guard, and checked by tests.
+- **One email, one workspace.** Sign-in needs only email and password.
+- **Extractive fallback.** Without a model key the assistant shows the help
+  text itself instead of generating anything.
+- **UTC everywhere.** Times are stored and sent as UTC; the browser shows
+  local time.

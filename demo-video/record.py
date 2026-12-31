@@ -107,6 +107,8 @@ class Stage:
         self.point(locator)
         self.js("() => stage.tap()")
         locator.click()
+        # Park the real pointer so no hover tooltip or link preview is filmed.
+        self.page.mouse.move(1, 1)
         self.wait(0.25)
 
     def type(self, locator, text, delay=28):

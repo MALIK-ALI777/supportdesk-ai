@@ -10,6 +10,10 @@ sources.
 **Stack:** ASP.NET Core 8 · Entity Framework Core · SQL Server · SignalR ·
 React · Python/Flask · LangChain · MongoDB (optional) · GitHub Actions
 
+**Demo (2 minutes):**
+
+https://github.com/user-attachments/assets/4b25430e-df24-45be-9d87-637efd94f216
+
 ![Ticket conversation with live replies and a staff-only note](docs/screenshots/ticket-conversation.png)
 
 | Dashboard | Help assistant |
